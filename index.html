@@ -1106,7 +1106,8 @@
     ];
 
     // Planillas activas (se actualizan automáticamente si se modifican en Google Sheets)
-    let activePlanillas = PLANILLAS_2026.map(p => ({ ...p }));
+    let activePlanillas = PLANILLAS_2026.map(p => ({ ...p, bloque: 'Bienvenida' }));
+    let currentViewerPlanillas = activePlanillas;
 
     /**
      * Catálogo inicial con todos los enlaces reales proporcionados por el usuario
@@ -1635,8 +1636,8 @@
         return;
       }
 
-      if (tipo.includes('planilla') || resource.id === 'res-planillas-2026') {
-        openPlanillasViewer();
+      if (tipo.includes('planilla') || resource.id.startsWith('res-planillas')) {
+        openPlanillasViewer(resource.bloque);
         return;
       }
 
@@ -1644,17 +1645,24 @@
     }
 
     /**
-     * Visor de las 4 Planillas UCI 2026
+     * Visor de Planillas UCI 2026 (muestra las del bloque seleccionado o las 4 si están en Bienvenida)
      */
-    function openPlanillasViewer() {
-      const preferred = activePlanillas.find(p => p.profile === state.profile) || activePlanillas[0];
+    function openPlanillasViewer(bloqueFilter) {
+      let subset = activePlanillas;
+      if (bloqueFilter && bloqueFilter !== 'Bienvenida') {
+        const byBlock = activePlanillas.filter(p => p.bloque === bloqueFilter);
+        if (byBlock.length > 0) subset = byBlock;
+      }
+      currentViewerPlanillas = subset;
+
+      const preferred = currentViewerPlanillas.find(p => p.profile === state.profile) || currentViewerPlanillas[0];
       document.getElementById('planillas-selector-bar').classList.remove('hidden');
       document.getElementById('viewer-modal').classList.remove('hidden');
-      selectPlanilla(preferred.id);
+      if (preferred) selectPlanilla(preferred.id);
     }
 
     function selectPlanilla(planillaId) {
-      const planilla = activePlanillas.find(p => p.id === planillaId) || activePlanillas[0];
+      const planilla = currentViewerPlanillas.find(p => p.id === planillaId) || currentViewerPlanillas[0];
       if (!planilla) return;
 
       renderPlanillasTabs(planilla.id);
@@ -1669,7 +1677,10 @@
 
     function renderPlanillasTabs(activeId) {
       const container = document.getElementById('planillas-tabs');
-      container.innerHTML = activePlanillas.map(p => {
+      container.className = currentViewerPlanillas.length <= 2
+        ? 'grid grid-cols-2 gap-1.5'
+        : 'grid grid-cols-2 sm:grid-cols-4 gap-1.5';
+      container.innerHTML = currentViewerPlanillas.map(p => {
         const isActive = p.id === activeId;
         return `
           <button onclick="selectPlanilla('${escapeJsAttr(p.id)}')"
@@ -2208,7 +2219,7 @@
     }
 
     /**
-     * Agrupa las filas de tipo "Planillas" en una sola tarjeta con sus pestañas interactivas
+     * Agrupa las filas de tipo "Planillas" por cada Bloque en una tarjeta con sus pestañas interactivas
      */
     function applySheetCatalog(parsed, sourceUrl) {
       const planillaRows = parsed.filter(r => r.activo && (r.tipo || '').toLowerCase().includes('planilla'));
@@ -2217,7 +2228,7 @@
       if (planillaRows.length > 0) {
         activePlanillas = planillaRows.map((p, idx) => {
           const tLower = p.titulo.toLowerCase();
-          const isTcae = tLower.includes('tcae');
+          const isTcae = tLower.includes('tcae') || p.bloque === 'TCAE';
           const isProx = tLower.includes('próximo') || tLower.includes('proximo');
           let shortLabel = p.titulo;
           if (tLower.includes('enfermer') || isTcae) {
@@ -2225,6 +2236,7 @@
           }
           return {
             id: `sheet-planilla-${idx}`,
+            bloque: p.bloque || 'Bienvenida',
             shortLabel,
             title: p.titulo,
             profile: isTcae ? 'TCAE' : 'Enfermería',
@@ -2232,18 +2244,31 @@
           };
         });
 
-        const firstPlanilla = planillaRows[0];
-        otherRows.unshift({
-          id: 'res-planillas-2026',
-          bloque: firstPlanilla.bloque || 'Bienvenida',
-          etiqueta: firstPlanilla.etiqueta || 'Gestión de RRHH',
-          titulo: 'Planillas UCI 2026',
-          descripcion: 'Turnos actuales y próximos de Enfermería y TCAEs (acceso con contraseña).',
-          tipo: 'Planillas',
-          url: firstPlanilla.url,
-          protegido: firstPlanilla.protegido,
-          activo: true,
-          orden: firstPlanilla.orden || 1
+        // Crear una tarjeta agrupada de Planillas por cada Bloque que tenga filas de tipo Planillas
+        const blocksWithPlanillas = [...new Set(planillaRows.map(p => p.bloque || 'Bienvenida'))];
+        blocksWithPlanillas.forEach(bloque => {
+          const groupRows = planillaRows.filter(p => (p.bloque || 'Bienvenida') === bloque);
+          const first = groupRows[0];
+          const isGeneral = bloque === 'Bienvenida';
+          const cardTitle = isGeneral
+            ? 'Planillas UCI 2026'
+            : `Planillas ${bloque === 'TCAE' ? 'TCAEs' : bloque} UCI 2026`;
+          const cardDesc = isGeneral
+            ? 'Turnos actuales y próximos de Enfermería y TCAEs (acceso con contraseña).'
+            : 'Turnos de Mes Presente y Mes Próximo (acceso con contraseña).';
+
+          otherRows.push({
+            id: isGeneral ? 'res-planillas-2026' : `res-planillas-${bloque}`,
+            bloque,
+            etiqueta: first.etiqueta || 'Gestión de RRHH',
+            titulo: cardTitle,
+            descripcion: cardDesc,
+            tipo: 'Planillas',
+            url: first.url,
+            protegido: first.protegido,
+            activo: true,
+            orden: first.orden || 1
+          });
         });
       }
 
@@ -2572,6 +2597,11 @@ self.addEventListener('fetch', (event) => {
     function getTourSteps(profile) {
       const isTcae = profile === 'TCAE';
       const roleLabel = isTcae ? 'TCAEs' : 'Enfermería';
+      const profilePlanilla = state.resources.find(
+        r => r.activo && (r.tipo || '').toLowerCase().includes('planilla') && (r.bloque === profile || r.bloque === 'Bienvenida')
+      );
+      const planillaBlock = profilePlanilla ? profilePlanilla.bloque : 'Bienvenida';
+      const planillaSelector = profilePlanilla ? `[data-resource-id="${profilePlanilla.id}"]` : '[data-resource-id="res-planillas-2026"]';
 
       return [
         {
@@ -2606,21 +2636,21 @@ self.addEventListener('fetch', (event) => {
           icon: `<svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" /></svg>`
         },
         {
-          target: '[data-resource-id="res-planillas-2026"]',
+          target: planillaSelector,
           fallbackTarget: '#resources-list',
           tapLabel: 'Toca aquí para abrir las Planillas',
           beforeShow: () => {
             if (state.searchQuery) clearSearch();
-            if (state.activeBlock !== 'Bienvenida' || state.activeTag !== 'Todas') {
-              state.activeBlock = 'Bienvenida';
+            if (state.activeBlock !== planillaBlock || state.activeTag !== 'Todas') {
+              state.activeBlock = planillaBlock;
               state.activeTag = 'Todas';
               updateBlockTabsUI();
               renderTagFilters();
               renderResources();
             }
           },
-          title: 'Planillas 2026 y Mapa UCI',
-          description: `Toca esta tarjeta e introduce la clave de la unidad para ver directamente las planillas de ${roleLabel}. Justo debajo en esta lista también tienes el Mapa UCI con zoom táctil.`,
+          title: `Planillas 2026 de ${roleLabel}`,
+          description: `Toca esta tarjeta e introduce la clave de la unidad para consultar tus turnos de Mes Presente y Mes Próximo. En "General / Bienvenida" también tienes el Mapa UCI con zoom táctil.`,
           tip: 'Al desbloquear las planillas podrás cambiar entre Mes Presente y Mes Próximo durante toda la sesión.',
           icon: `<svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0v-7.5A2.25 2.25 0 015.25 9h13.5A2.25 2.25 0 0121 11.25v7.5" /></svg>`
         },
