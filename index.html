@@ -1058,7 +1058,7 @@
         titulo: 'Mapa de la Unidad UCI',
         descripcion: 'Plano de la UCI (pág. 4 de la Guía) con zoom táctil para localizar boxes y zonas.',
         tipo: 'Plano',
-        url: './mapa-uci.png',
+        url: 'https://drive.google.com/file/d/1uJFFlGbex3oPo8SrHDN7Ra433gveQ-wl/view?usp=sharing',
         protegido: false,
         activo: true,
         orden: 5
@@ -1066,11 +1066,11 @@
 
       // BLOQUE "Enfermería" (Específico de Enfermería)
       {
-        id: 'res-farmacia-uci',
+        id: 'res-enf-farmacia',
         bloque: 'Enfermería',
         etiqueta: 'Rutinas',
         titulo: 'Módulo de Administración Farmacia UCI',
-        descripcion: 'Guía del módulo de administración de medicación y farmacia en UCI.',
+        descripcion: 'Guía específica del módulo de administración y gestión de farmacia en UCI.',
         tipo: 'Drive',
         url: 'https://drive.google.com/file/d/1Edg0M-pjQCUto5OO9BsswmKd0gZfu8H7/view?usp=sharing',
         protegido: false,
@@ -1080,11 +1080,11 @@
 
       // BLOQUE "TCAE" (Específico de TCAEs UCI)
       {
-        id: 'res-lenceria',
+        id: 'res-tcae-lenceria',
         bloque: 'TCAE',
         etiqueta: 'Rutinas',
         titulo: 'Pedido de Lencería HCVP',
-        descripcion: 'Procedimiento para la gestión y solicitud de lencería en el hospital.',
+        descripcion: 'Procedimiento para realizar el pedido y reposición de lencería en UCI.',
         tipo: 'Drive',
         url: 'https://drive.google.com/file/d/1EVNfLj-reKdLJt0hnoLAIi_OXI62A4vJ/view?usp=sharing',
         protegido: false,
@@ -1092,11 +1092,11 @@
         orden: 1
       },
       {
-        id: 'res-limpieza',
+        id: 'res-tcae-limpieza',
         bloque: 'TCAE',
         etiqueta: 'Rutinas',
         titulo: 'Solicitud de Limpieza HCVP',
-        descripcion: 'Protocolo de aviso y solicitud de limpieza en boxes y zonas de UCI.',
+        descripcion: 'Protocolo para cursar avisos y solicitudes de limpieza en boxes y zonas comunes.',
         tipo: 'Drive',
         url: 'https://drive.google.com/file/d/1ZGkCdsX4IeMVPNhE77M5G6OA5_RiEa4I/view?usp=sharing',
         protegido: false,
@@ -1104,11 +1104,11 @@
         orden: 2
       },
       {
-        id: 'res-dietas',
+        id: 'res-tcae-dietas',
         bloque: 'TCAE',
         etiqueta: 'Rutinas',
         titulo: 'Solicitud de Dietas UCI HCVP',
-        descripcion: 'Procedimiento de petición y gestión de dietas para pacientes de UCI.',
+        descripcion: 'Guía rápida para la tramitación y actualización diaria de dietas de pacientes.',
         tipo: 'Drive',
         url: 'https://drive.google.com/file/d/1QqAW_7n2OypFCzKsYNqSkqulRkXzCRQT/view?usp=sharing',
         protegido: false,
@@ -1116,11 +1116,11 @@
         orden: 3
       },
       {
-        id: 'res-freego',
+        id: 'res-tcae-freego',
         bloque: 'TCAE',
         etiqueta: 'Rutinas',
         titulo: 'Instrucciones Bomba Nutrición Enteral FreeGo',
-        descripcion: 'Manual de uso, purgado y manejo de la bomba de nutrición enteral FreeGo.',
+        descripcion: 'Manual de montaje, programación y resolución de alarmas de la bomba FreeGo.',
         tipo: 'Drive',
         url: 'https://drive.google.com/file/d/1oLYPT5CE5gEfDP_F5xkUis1sTSe_bID5/view?usp=sharing',
         protegido: false,
@@ -1128,11 +1128,11 @@
         orden: 4
       },
       {
-        id: 'res-colchones',
+        id: 'res-tcae-colchones',
         bloque: 'TCAE',
         etiqueta: 'Rutinas',
         titulo: 'Gestión de colchones de UCI',
-        descripcion: 'Procedimiento de mantenimiento, solicitud y gestión de colchones antiescaras.',
+        descripcion: 'Protocolo de solicitud, mantenimiento y retirada de colchones antiescaras.',
         tipo: 'Drive',
         url: 'https://drive.google.com/file/d/1hgydv5pJDjRoGgmFuQkP10X4pWuVhxnX/view?usp=sharing',
         protegido: false,
@@ -1142,44 +1142,31 @@
     ];
 
     /**
-     * Cargar recursos guardados localmente (si el usuario añadió/editó) o el catálogo real por defecto
+     * Estado global de la aplicación
      */
-    function loadInitialResources() {
-      try {
-        const saved = localStorage.getItem('uci_asnc_resources_v3');
-        if (saved) {
-          const parsed = JSON.parse(saved);
-          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-        }
-      } catch (err) {
-        console.warn('No se pudo leer almacenamiento local:', err);
-      }
-      return DEFAULT_RESOURCES.map(item => ({ ...item }));
-    }
-
-    // Estado global de la aplicación
     const state = {
       profile: localStorage.getItem('uci_asnc_profile') || null,
       activeBlock: 'Bienvenida',
       activeTag: 'Todas',
       searchQuery: '',
       resources: loadInitialResources(),
-      usingLiveSheets: false,
-      sheetsUrl: localStorage.getItem('uci_asnc_sheets_url') || LIVE_SHEETS_CONTENIDOS_URL,
       unitPassword: localStorage.getItem('uci_asnc_password') || 'UCI2026',
       sessionUnlocked: sessionStorage.getItem('uci_asnc_unlocked') === 'true',
-      pendingProtectedResource: null,
-      activePlanillaId: 'enf-presente',
       noticeDismissed: localStorage.getItem('uci_asnc_notice_dismissed') === 'true',
+      usingLiveSheets: Boolean(localStorage.getItem('uci_asnc_sheets_url')),
+      sheetsUrl: localStorage.getItem('uci_asnc_sheets_url') || LIVE_SHEETS_CONTENIDOS_URL,
       settingsTab: 'crud',
-      deleteConfirmId: null
+      deleteConfirmId: null,
+      pendingResource: null
     };
 
-    // Estado del visor de plano (Zoom y Pan)
+    /**
+     * Estado interactivo del visor de plano (zoom y arrastre)
+     */
     const mapState = {
       scale: 1,
-      minScale: 0.45,
-      maxScale: 3.2,
+      minScale: 0.4,
+      maxScale: 4,
       x: 0,
       y: 0,
       isDragging: false,
@@ -1189,15 +1176,49 @@
       initialPinchScale: 1
     };
 
+    function loadInitialResources() {
+      try {
+        const saved = localStorage.getItem('uci_asnc_resources_v3');
+        if (saved) {
+          const parsed = JSON.parse(saved);
+          if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+        }
+      } catch (err) {
+        console.warn('No se pudo leer el catálogo local, usando respaldo:', err);
+      }
+      return DEFAULT_RESOURCES.map(item => ({ ...item }));
+    }
+
+    function persistResources() {
+      try {
+        localStorage.setItem('uci_asnc_resources_v3', JSON.stringify(state.resources));
+      } catch (err) {
+        console.warn('No se pudo guardar en localStorage:', err);
+      }
+    }
+
     /**
-     * Inicialización al cargar la página
+     * Inicialización al cargar el DOM
      */
     document.addEventListener('DOMContentLoaded', () => {
       const logoSvg = createAsncLogoSVG();
       document.getElementById('welcome-logo-container').innerHTML = logoSvg;
       document.getElementById('header-logo-container').innerHTML = logoSvg;
 
-      // Buscador global en tiempo real
+      // Mostrar engranaje si se accede con ?admin=1
+      const params = new URLSearchParams(window.location.search);
+      if (params.get('admin') === '1') {
+        document.getElementById('admin-gear-btn').classList.remove('hidden');
+      }
+
+      document.getElementById('sheets-csv-input').value = state.sheetsUrl;
+      document.getElementById('admin-pass-input').value = state.unitPassword;
+
+      if (state.noticeDismissed) {
+        document.getElementById('notice-banner').classList.add('hidden');
+      }
+
+      // Buscador instantáneo
       const searchInput = document.getElementById('search-input');
       searchInput.addEventListener('input', (e) => {
         state.searchQuery = e.target.value.trim();
@@ -1205,162 +1226,88 @@
         renderResources();
       });
 
-      // Inicializar contraseña y URL de Sheets en ajustes
-      document.getElementById('admin-pass-input').value = state.unitPassword;
-      if (state.sheetsUrl) {
-        document.getElementById('sheets-csv-input').value = state.sheetsUrl;
+      // Ocultar indicador de carga cuando el iframe termine de cargar
+      const iframe = document.getElementById('viewer-iframe');
+      if (iframe) {
+        iframe.addEventListener('load', hideViewerLoader);
       }
 
-      // Mostrar botón de administración solo si se entra con ?admin=1
-      try {
-        const params = new URLSearchParams(window.location.search);
-        if (params.get('admin') === '1') {
-          document.getElementById('admin-gear-btn').classList.remove('hidden');
-        }
-      } catch (err) {
-        console.warn('No se pudieron leer parámetros URL:', err);
-      }
-
-      if (state.noticeDismissed) {
-        document.getElementById('notice-banner').classList.add('hidden');
-      }
-
-      // Eventos táctiles y de ratón para el plano
       initMapInteractions();
-
-      // Vincular el evento load del visor una vez definidas todas las funciones
-      document.getElementById('viewer-iframe').addEventListener('load', hideViewerLoader);
-
-      // Registrar Service Worker para instalación PWA en GitHub Pages
-      registerPwaServiceWorker();
-
-      // Configurar botón de instalación PWA (oculto si ya está instalada)
       initInstallPrompt();
+      registerPwaServiceWorker();
+      updateSettingsStatusUI();
 
-      // Decidir vista inicial
       if (state.profile) {
-        enterMainApp();
+        showMainApp();
       } else {
-        showProfileScreen();
+        document.getElementById('profile-screen').classList.remove('hidden');
       }
 
-      // Sincronizar automáticamente Contenidos y Configuración desde Google Sheets en vivo
+      // Sincronizar automáticamente con las pestañas publicadas de Google Sheets
       syncLiveGoogleSheets(true);
     });
 
-    function persistResources() {
-      try {
-        localStorage.setItem('uci_asnc_resources_v3', JSON.stringify(state.resources));
-      } catch (err) {
-        console.warn('Error guardando catálogo:', err);
-      }
-    }
-
     /**
-     * Gestión de Perfiles (Enfermería / TCAE)
+     * Gestión de perfil profesional
      */
-    function showProfileScreen() {
-      document.getElementById('profile-screen').classList.remove('hidden');
-      document.getElementById('main-app').classList.add('hidden');
-    }
-
-    function selectProfile(profileName) {
-      state.profile = profileName;
-      localStorage.setItem('uci_asnc_profile', profileName);
+    function selectProfile(profile) {
+      state.profile = profile;
+      localStorage.setItem('uci_asnc_profile', profile);
       state.activeBlock = 'Bienvenida';
       state.activeTag = 'Todas';
-      enterMainApp();
-      showToast(`Perfil activo: ${profileName === 'TCAE' ? 'TCAEs' : 'Enfermería'}`);
+      showMainApp();
+      showToast(`Perfil seleccionado: ${profile === 'TCAE' ? 'TCAEs' : 'Enfermería'}`);
     }
 
     function openProfileSwitcher() {
-      showProfileScreen();
+      document.getElementById('main-app').classList.add('hidden');
+      document.getElementById('profile-screen').classList.remove('hidden');
     }
 
-    function getProfileDisplayName(profile) {
-      return profile === 'TCAE' ? 'TCAEs' : 'Enfermería';
-    }
-
-    function enterMainApp() {
+    function showMainApp() {
       document.getElementById('profile-screen').classList.add('hidden');
       document.getElementById('main-app').classList.remove('hidden');
 
-      const displayLabel = getProfileDisplayName(state.profile);
-      document.getElementById('header-profile-label').textContent = displayLabel;
-      document.getElementById('tab-perfil-text').textContent = displayLabel;
+      const displayProfile = state.profile === 'TCAE' ? 'TCAEs' : 'Enfermería';
+      document.getElementById('header-profile-label').textContent = displayProfile;
+      document.getElementById('tab-perfil-text').textContent = displayProfile;
 
-      updateTabsUI();
+      if (state.activeBlock !== 'Bienvenida') {
+        state.activeBlock = state.profile;
+      }
+
+      updateBlockTabsUI();
       renderTagFilters();
       renderResources();
     }
 
-    /**
-     * Cambio de pestaña principal
-     */
-    function switchBlock(blockName) {
-      state.activeBlock = blockName;
+    function switchBlock(block) {
+      state.activeBlock = block;
       state.activeTag = 'Todas';
-      updateTabsUI();
+      updateBlockTabsUI();
       renderTagFilters();
       renderResources();
     }
 
-    function updateTabsUI() {
-      const tabBienvenida = document.getElementById('tab-bienvenida');
+    function updateBlockTabsUI() {
+      const tabGeneral = document.getElementById('tab-bienvenida');
       const tabPerfil = document.getElementById('tab-perfil');
-
-      const activeClasses = ['bg-asnc-green', 'text-white', 'shadow-sm'];
-      const inactiveClasses = ['bg-transparent', 'text-slate-600', 'hover:bg-slate-100'];
+      const activeClasses = 'py-3 px-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1.5 bg-asnc-green text-white shadow-sm';
+      const inactiveClasses = 'py-3 px-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1.5 text-slate-600 hover:bg-asnc-bg';
 
       if (state.activeBlock === 'Bienvenida') {
-        tabBienvenida.classList.add(...activeClasses);
-        tabBienvenida.classList.remove(...inactiveClasses);
-        tabPerfil.classList.remove(...activeClasses);
-        tabPerfil.classList.add(...inactiveClasses);
+        tabGeneral.className = activeClasses;
+        tabPerfil.className = inactiveClasses;
       } else {
-        tabPerfil.classList.add(...activeClasses);
-        tabPerfil.classList.remove(...inactiveClasses);
-        tabBienvenida.classList.remove(...activeClasses);
-        tabBienvenida.classList.add(...inactiveClasses);
+        tabGeneral.className = inactiveClasses;
+        tabPerfil.className = activeClasses;
       }
     }
 
-    /**
-     * Filtros por etiquetas horizontales
-     */
-    function renderTagFilters() {
-      const baseTags = ['Todas', 'Bienvenida', 'Rutinas', 'Gestión de RRHH'];
-      const dynamicTags = state.resources
-        .filter(r => r.activo && (r.bloque === 'Bienvenida' || r.bloque === state.profile))
-        .map(r => r.etiqueta)
-        .filter(Boolean);
-
-      const uniqueTags = [...new Set([...baseTags, ...dynamicTags])];
-      const container = document.getElementById('tag-filters');
-
-      container.innerHTML = uniqueTags.map(tag => {
-        const isActive = state.activeTag === tag;
-        const classes = isActive
-          ? 'bg-asnc-dark text-white border-asnc-dark shadow-sm'
-          : 'bg-white text-slate-600 border-slate-200 hover:border-asnc-green hover:text-asnc-green';
-        return `
-          <button onclick="selectTag('${escapeJsAttr(tag)}')"
-            class="px-3.5 py-2 rounded-full border text-xs font-bold transition-all active:scale-95 whitespace-nowrap ${classes}">
-            ${escapeHtml(tag)}
-          </button>
-        `;
-      }).join('');
-    }
-
-    function selectTag(tag) {
-      state.activeTag = tag;
-      renderTagFilters();
-      renderResources();
-    }
-
     function clearSearch() {
+      const input = document.getElementById('search-input');
+      input.value = '';
       state.searchQuery = '';
-      document.getElementById('search-input').value = '';
       document.getElementById('clear-search-btn').classList.add('hidden');
       renderResources();
     }
@@ -1373,154 +1320,155 @@
     }
 
     /**
-     * Renderizado de tarjetas de recursos
+     * Etiquetas filtrables por bloque
      */
-    function renderResources() {
-      const query = state.searchQuery.toLowerCase();
+    function renderTagFilters() {
+      const container = document.getElementById('tag-filters');
+      const blockItems = state.resources.filter(r => r.activo && r.bloque === state.activeBlock);
+      const uniqueTags = [...new Set(blockItems.map(r => r.etiqueta).filter(Boolean))];
+      const tags = ['Todas', ...uniqueTags];
 
-      // Cuando el usuario escribe en el buscador global, busca en Bienvenida y en su perfil
-      const filtered = state.resources
-        .filter(item => item.activo)
-        .filter(item => {
-          if (query) {
-            return item.bloque === 'Bienvenida' || item.bloque === state.profile;
-          }
-          return item.bloque === state.activeBlock;
-        })
-        .filter(item => state.activeTag === 'Todas' || item.etiqueta === state.activeTag)
-        .filter(item => {
-          if (!query) return true;
-          return (
-            item.titulo.toLowerCase().includes(query) ||
-            (item.descripcion || '').toLowerCase().includes(query) ||
-            (item.etiqueta || '').toLowerCase().includes(query) ||
-            (item.tipo || '').toLowerCase().includes(query)
-          );
-        })
-        .sort((a, b) => (a.orden || 99) - (b.orden || 99));
-
-      const listEl = document.getElementById('resources-list');
-      const emptyEl = document.getElementById('empty-state');
-      const headingEl = document.getElementById('section-heading');
-      const countEl = document.getElementById('results-count');
-
-      headingEl.textContent = query
-        ? `Resultados globales para "${state.searchQuery}"`
-        : state.activeBlock === 'Bienvenida'
-          ? 'General / Bienvenida'
-          : `Específico · ${getProfileDisplayName(state.profile)}`;
-
-      countEl.textContent = `${filtered.length} ${filtered.length === 1 ? 'recurso' : 'recursos'}`;
-
-      if (filtered.length === 0) {
-        listEl.innerHTML = '';
-        emptyEl.classList.remove('hidden');
-        return;
-      }
-
-      emptyEl.classList.add('hidden');
-
-      listEl.innerHTML = filtered.map(item => {
-        const badge = getTypeVisuals(item.tipo);
-        const isLocked = item.protegido && !state.sessionUnlocked;
-
+      container.innerHTML = tags.map(tag => {
+        const isActive = state.activeTag === tag;
         return `
-          <article onclick="handleResourceClick('${escapeJsAttr(item.id)}')"
-            class="group bg-white rounded-2xl p-4 border border-slate-200/80 shadow-card hover:border-asnc-green/70 hover:shadow-md active:scale-[0.99] transition-all cursor-pointer flex items-start gap-3.5 animate-fade-up">
-            <!-- Icono distintivo -->
-            <div class="w-12 h-12 rounded-2xl ${badge.bg} ${badge.text} flex items-center justify-center shrink-0 mt-0.5">
-              ${badge.icon}
-            </div>
-
-            <!-- Contenido de la tarjeta -->
-            <div class="flex-1 min-w-0">
-              <div class="flex items-center gap-1.5 flex-wrap mb-1">
-                <span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-bold uppercase tracking-wide">
-                  ${escapeHtml(item.etiqueta)}
-                </span>
-                <span class="px-2 py-0.5 rounded-md ${badge.bg} ${badge.text} text-[10px] font-bold uppercase tracking-wide">
-                  ${escapeHtml(badge.label)}
-                </span>
-                ${item.protegido ? `
-                  <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md ${isLocked ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'} text-[10px] font-bold">
-                    <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
-                      ${isLocked
-                        ? '<path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />'
-                        : '<path stroke-linecap="round" stroke-linejoin="round" d="M13.5 10.5V6.75a4.5 4.5 0 119 0v3.75M3.75 21.75h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H3.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />'
-                      }
-                    </svg>
-                    ${isLocked ? 'Contraseña' : 'Desbloqueado'}
-                  </span>
-                ` : ''}
-              </div>
-
-              <h3 class="text-sm font-bold text-asnc-ink group-hover:text-asnc-green transition-colors leading-snug">
-                ${escapeHtml(item.titulo)}
-              </h3>
-              <p class="text-xs text-slate-500 mt-1 line-clamp-2 leading-relaxed">
-                ${escapeHtml(item.descripcion)}
-              </p>
-            </div>
-
-            <!-- Indicador de apertura -->
-            <div class="self-center text-slate-300 group-hover:text-asnc-green transition-colors shrink-0">
-              <svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
-              </svg>
-            </div>
-          </article>
+          <button onclick="selectTag('${escapeJsAttr(tag)}')"
+            class="px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all active:scale-95 ${
+              isActive
+                ? 'bg-asnc-ink text-white shadow-sm'
+                : 'bg-white text-slate-600 border border-slate-200/80 hover:border-asnc-green hover:text-asnc-green'
+            }">
+            ${escapeHtml(tag)}
+          </button>
         `;
       }).join('');
     }
 
+    function selectTag(tag) {
+      state.activeTag = tag;
+      renderTagFilters();
+      renderResources();
+    }
+
     /**
-     * Iconografía y colores por tipo de recurso
+     * Renderizado de tarjetas de recursos
      */
-    function getTypeVisuals(tipo) {
-      const t = (tipo || '').toLowerCase();
+    function renderResources() {
+      const list = document.getElementById('resources-list');
+      const emptyState = document.getElementById('empty-state');
+      const heading = document.getElementById('section-heading');
+      const countEl = document.getElementById('results-count');
+
+      const query = state.searchQuery.toLowerCase();
+      let filtered = state.resources.filter(r => r.activo);
+
+      if (query) {
+        // Búsqueda global dentro de Bienvenida + perfil activo
+        filtered = filtered.filter(r =>
+          (r.bloque === 'Bienvenida' || r.bloque === state.profile) &&
+          (
+            (r.titulo || '').toLowerCase().includes(query) ||
+            (r.descripcion || '').toLowerCase().includes(query) ||
+            (r.etiqueta || '').toLowerCase().includes(query)
+          )
+        );
+        heading.textContent = `Resultados para "${state.searchQuery}"`;
+      } else {
+        filtered = filtered.filter(r => r.bloque === state.activeBlock);
+        if (state.activeTag !== 'Todas') {
+          filtered = filtered.filter(r => r.etiqueta === state.activeTag);
+        }
+        heading.textContent = state.activeBlock === 'Bienvenida'
+          ? 'Información general de la unidad'
+          : `Recursos específicos · ${state.profile === 'TCAE' ? 'TCAEs' : 'Enfermería'}`;
+      }
+
+      filtered.sort((a, b) => (a.orden || 999) - (b.orden || 999));
+      countEl.textContent = `${filtered.length} ${filtered.length === 1 ? 'recurso' : 'recursos'}`;
+
+      if (filtered.length === 0) {
+        list.innerHTML = '';
+        emptyState.classList.remove('hidden');
+        return;
+      }
+
+      emptyState.classList.add('hidden');
+      list.innerHTML = filtered.map(r => {
+        const meta = getResourceTypeMeta(r.tipo);
+        const lockBadge = r.protegido
+          ? (state.sessionUnlocked
+              ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 text-[10px] font-bold">Desbloqueado</span>`
+              : `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 text-[10px] font-bold">Contraseña</span>`)
+          : '';
+
+        return `
+          <button onclick="handleResourceClick('${escapeJsAttr(r.id)}')"
+            class="w-full text-left p-4 rounded-2xl bg-white border border-slate-200/80 hover:border-asnc-green active:scale-[0.99] transition-all shadow-card flex items-start gap-3.5 group focus:outline-none focus:ring-2 focus:ring-asnc-green/30">
+            <div class="w-11 h-11 rounded-xl ${meta.bgClass} ${meta.textClass} flex items-center justify-center shrink-0 mt-0.5">
+              ${meta.icon}
+            </div>
+            <div class="flex-1 min-w-0">
+              <div class="flex flex-wrap items-center gap-1.5 mb-1">
+                <span class="px-2 py-0.5 rounded-md bg-asnc-bg text-slate-600 text-[10px] font-bold">
+                  ${escapeHtml(r.etiqueta)}
+                </span>
+                <span class="px-2 py-0.5 rounded-md ${meta.badgeClass} text-[10px] font-bold">
+                  ${escapeHtml(meta.label)}
+                </span>
+                ${lockBadge}
+              </div>
+              <h3 class="text-sm font-bold text-asnc-ink group-hover:text-asnc-green transition-colors leading-snug">
+                ${escapeHtml(r.titulo)}
+              </h3>
+              ${r.descripcion ? `<p class="text-xs text-slate-500 mt-1 leading-relaxed line-clamp-2">${escapeHtml(r.descripcion)}</p>` : ''}
+            </div>
+            <svg class="w-5 h-5 text-slate-300 group-hover:text-asnc-green transition-colors shrink-0 self-center" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
+            </svg>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function getResourceTypeMeta(tipo) {
+      const t = (tipo || 'Drive').toLowerCase();
       if (t.includes('planilla')) {
         return {
-          label: 'Planillas 2026',
-          bg: 'bg-amber-50',
-          text: 'text-amber-600',
-          icon: `<svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0v-7.5A2.25 2.25 0 015.25 9h13.5A2.25 2.25 0 0121 11.25v7.5" /></svg>`
+          label: 'Planillas',
+          bgClass: 'bg-amber-50',
+          textClass: 'text-amber-600',
+          badgeClass: 'bg-amber-50 text-amber-700',
+          icon: `<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0v-7.5A2.25 2.25 0 015.25 9h13.5A2.25 2.25 0 0121 11.25v7.5" /></svg>`
         };
       }
-      if (t.includes('plano') || t.includes('mapa')) {
+      if (t.includes('plano') || t.includes('mapa') || t.includes('imagen')) {
         return {
-          label: 'Plano Zoom',
-          bg: 'bg-asnc-soft',
-          text: 'text-asnc-green',
-          icon: `<svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 6.75V15m6-6v8.25m.503 3.498l4.875-2.437c.381-.19.622-.58.622-1.006V4.82c0-.836-.88-1.38-1.628-1.006l-3.869 1.934c-.317.159-.69.159-1.006 0L9.503 3.252a1.125 1.125 0 00-1.006 0L3.622 5.689C3.24 5.88 3 6.27 3 6.695V19.18c0 .836.88 1.38 1.628 1.006l3.869-1.934c.317-.159.69-.159 1.006 0l4.994 2.497c.317.158.69.158 1.006 0z" /></svg>`
+          label: 'Plano · Zoom',
+          bgClass: 'bg-emerald-50',
+          textClass: 'text-asnc-green',
+          badgeClass: 'bg-asnc-soft text-asnc-dark',
+          icon: `<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 6.75V15m6-6v8.25m.503 3.498l4.875-2.437c.381-.19.622-.58.622-1.006V4.82c0-.836-.88-1.38-1.628-1.006l-3.869 1.934c-.317.159-.69.159-1.006 0L9.503 3.252a1.125 1.125 0 00-1.006 0L3.622 5.689C3.24 5.88 3 6.27 3 6.695V19.18c0 .836.88 1.38 1.628 1.006l3.869-1.934c.317-.159.69-.159 1.006 0l4.994 2.497c.317.158.69.158 1.006 0z" /></svg>`
         };
       }
-      if (t.includes('video')) {
+      if (t.includes('video') || t.includes('vídeo')) {
         return {
-          label: 'Vídeo Drive',
-          bg: 'bg-rose-50',
-          text: 'text-rose-600',
-          icon: `<svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /><path stroke-linecap="round" stroke-linejoin="round" d="M15.91 11.672a.375.375 0 010 .656l-5.603 3.113a.375.375 0 01-.557-.328V8.887c0-.286.307-.466.557-.327l5.603 3.112z" /></svg>`
+          label: 'Videotutorial',
+          bgClass: 'bg-rose-50',
+          textClass: 'text-rose-600',
+          badgeClass: 'bg-rose-50 text-rose-700',
+          icon: `<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5.25 5.653c0-.856.917-1.398 1.667-.986l11.54 6.348a1.125 1.125 0 010 1.971l-11.54 6.347a1.125 1.125 0 01-1.667-.985V5.653z" /></svg>`
         };
       }
-      if (t.includes('enlace')) {
-        return {
-          label: 'Enlace',
-          bg: 'bg-indigo-50',
-          text: 'text-indigo-600',
-          icon: `<svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13.19 8.688a4.5 4.5 0 011.242 7.244l-4.5 4.5a4.5 4.5 0 01-6.364-6.364l1.757-1.757m13.35-.622l1.757-1.757a4.5 4.5 0 00-6.364-6.364l-4.5 4.5a4.5 4.5 0 001.242 7.244" /></svg>`
-        };
-      }
-      // Google Drive (PDF/Documento)
       return {
-        label: 'Google Drive',
-        bg: 'bg-blue-50',
-        text: 'text-blue-600',
-        icon: `<svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" /></svg>`
+        label: 'PDF · Drive',
+        bgClass: 'bg-asnc-soft',
+        textClass: 'text-asnc-green',
+        badgeClass: 'bg-asnc-soft text-asnc-dark',
+        icon: `<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" /></svg>`
       };
     }
 
     /**
-     * Manejo de clic en un recurso
+     * Apertura de recursos + control de contraseña
      */
     function handleResourceClick(id) {
       const resource = state.resources.find(r => r.id === id);
@@ -1530,133 +1478,127 @@
         openPasswordModal(resource);
         return;
       }
+
       openResourceViewer(resource);
     }
 
-    /**
-     * =========================================================
-     * BLOQUEO POR CONTRASEÑA (SESIÓN)
-     * =========================================================
-     */
     function openPasswordModal(resource) {
-      state.pendingProtectedResource = resource;
-      document.getElementById('password-input').value = '';
+      state.pendingResource = resource;
+      const input = document.getElementById('password-input');
+      input.value = '';
       document.getElementById('password-error').classList.add('hidden');
       document.getElementById('password-modal').classList.remove('hidden');
-      setTimeout(() => document.getElementById('password-input').focus(), 100);
+      setTimeout(() => input.focus(), 80);
     }
 
     function closePasswordModal() {
       document.getElementById('password-modal').classList.add('hidden');
-      state.pendingProtectedResource = null;
+      state.pendingResource = null;
     }
 
     function submitPassword(event) {
       event.preventDefault();
       const entered = document.getElementById('password-input').value.trim();
-      if (entered.toLowerCase() === state.unitPassword.toLowerCase()) {
-        const res = state.pendingProtectedResource;
+      const errorEl = document.getElementById('password-error');
+
+      if (entered.toLowerCase() === state.unitPassword.trim().toLowerCase()) {
         state.sessionUnlocked = true;
         sessionStorage.setItem('uci_asnc_unlocked', 'true');
+        const target = state.pendingResource;
         closePasswordModal();
         renderResources();
-        showToast('Planillas desbloqueadas para esta sesión');
-        openResourceViewer(res);
+        showToast('Acceso desbloqueado');
+        if (target) openResourceViewer(target);
       } else {
-        document.getElementById('password-error').classList.remove('hidden');
+        errorEl.classList.remove('hidden');
+        document.getElementById('password-input').select();
       }
     }
 
-    /**
-     * =========================================================
-     * VISOR INTEGRADO (GOOGLE DRIVE /preview Y PLANILLAS 2026)
-     * =========================================================
-     */
     function openResourceViewer(resource) {
       const tipo = (resource.tipo || '').toLowerCase();
 
-      // 1) Visor de plano con zoom táctil (carga imagen real mapa-uci.png o respaldo esquemático)
-      if (tipo.includes('plano')) {
+      if (tipo.includes('plano') || tipo.includes('mapa')) {
         openMapModal(resource.titulo, resource.url);
         return;
       }
 
-      const modal = document.getElementById('viewer-modal');
-      const titleEl = document.getElementById('viewer-title');
-      const badgeEl = document.getElementById('viewer-type-badge');
-      const planillasBar = document.getElementById('planillas-selector-bar');
-
-      // 2) Visor especial de las 4 Planillas UCI 2026
       if (tipo.includes('planilla') || resource.id === 'res-planillas-2026') {
-        badgeEl.textContent = 'Google Sheets · Planillas 2026';
-        planillasBar.classList.remove('hidden');
-
-        // Preseleccionar la planilla del mes presente según el perfil activo
-        const preferred = activePlanillas.find(p => p.profile === state.profile) || activePlanillas[0];
-        state.activePlanillaId = preferred ? preferred.id : 'enf-presente';
-        renderPlanillasTabs();
-        loadSelectedPlanilla(state.activePlanillaId);
-        modal.classList.remove('hidden');
+        openPlanillasViewer();
         return;
       }
 
-      // 3) Visor estándar para Google Drive (/file/d/ID/preview) o enlace externo
-      planillasBar.classList.add('hidden');
-      titleEl.textContent = resource.titulo;
-      badgeEl.textContent = isGoogleDriveUrl(resource.url) ? 'Vista previa · Google Drive' : 'Visor web integrado';
-
-      const previewUrl = toDrivePreviewUrl(resource.url);
-      const externalBtn = document.getElementById('viewer-external-btn');
-      externalBtn.href = resource.url || '#';
-
-      loadIframeUrl(previewUrl);
-      modal.classList.remove('hidden');
+      openDriveOrWebViewer(resource.titulo, resource.url, isGoogleDriveUrl(resource.url) ? 'Google Drive' : 'Recurso Web');
     }
 
-    function renderPlanillasTabs() {
+    /**
+     * Visor de las 4 Planillas UCI 2026
+     */
+    function openPlanillasViewer() {
+      const preferred = activePlanillas.find(p => p.profile === state.profile) || activePlanillas[0];
+      document.getElementById('planillas-selector-bar').classList.remove('hidden');
+      document.getElementById('viewer-modal').classList.remove('hidden');
+      selectPlanilla(preferred.id);
+    }
+
+    function selectPlanilla(planillaId) {
+      const planilla = activePlanillas.find(p => p.id === planillaId) || activePlanillas[0];
+      if (!planilla) return;
+
+      renderPlanillasTabs(planilla.id);
+      document.getElementById('viewer-type-badge').textContent = 'Planillas UCI 2026';
+      document.getElementById('viewer-title').textContent = planilla.title;
+      document.getElementById('viewer-external-btn').href = planilla.url;
+
+      const loader = document.getElementById('viewer-loader');
+      loader.classList.remove('hidden', 'opacity-0');
+      document.getElementById('viewer-iframe').src = planilla.url;
+    }
+
+    function renderPlanillasTabs(activeId) {
       const container = document.getElementById('planillas-tabs');
       container.innerHTML = activePlanillas.map(p => {
-        const isActive = state.activePlanillaId === p.id;
-        const classes = isActive
-          ? 'bg-asnc-green text-white border-asnc-green shadow-sm'
-          : 'bg-white text-slate-700 border-slate-200 hover:border-asnc-green hover:text-asnc-green';
+        const isActive = p.id === activeId;
         return `
-          <button onclick="loadSelectedPlanilla('${escapeJsAttr(p.id)}')"
-            class="px-2.5 py-2 rounded-xl border text-[11px] font-bold transition-all active:scale-95 text-center leading-tight ${classes}">
+          <button onclick="selectPlanilla('${escapeJsAttr(p.id)}')"
+            class="px-2.5 py-2 rounded-xl text-[11px] font-bold transition-all truncate ${
+              isActive
+                ? 'bg-asnc-green text-white shadow-sm'
+                : 'bg-white text-slate-600 border border-slate-200 hover:border-asnc-green hover:text-asnc-green'
+            }">
             ${escapeHtml(p.shortLabel)}
           </button>
         `;
       }).join('');
     }
 
-    function loadSelectedPlanilla(planillaId) {
-      const planilla = activePlanillas.find(p => p.id === planillaId) || activePlanillas[0];
-      if (!planilla) return;
-      state.activePlanillaId = planilla.id;
-      renderPlanillasTabs();
+    /**
+     * Visor integrado a pantalla completa para Google Drive / enlaces web
+     */
+    function openDriveOrWebViewer(title, url, badgeText) {
+      document.getElementById('planillas-selector-bar').classList.add('hidden');
+      document.getElementById('viewer-type-badge').textContent = badgeText || 'Documento';
+      document.getElementById('viewer-title').textContent = title || 'Documento';
+      document.getElementById('viewer-external-btn').href = url || '#';
 
-      document.getElementById('viewer-title').textContent = planilla.title;
-      document.getElementById('viewer-external-btn').href = planilla.url;
-      loadIframeUrl(planilla.url);
-    }
-
-    function loadIframeUrl(url) {
       const loader = document.getElementById('viewer-loader');
-      const iframe = document.getElementById('viewer-iframe');
-      loader.classList.remove('opacity-0', 'hidden');
-      iframe.src = url;
+      loader.classList.remove('hidden', 'opacity-0');
+      document.getElementById('viewer-modal').classList.remove('hidden');
+
+      const previewUrl = isGoogleDriveUrl(url) ? toDrivePreviewUrl(url) : (url || 'about:blank');
+      document.getElementById('viewer-iframe').src = previewUrl;
     }
 
     function hideViewerLoader() {
-      const iframe = document.getElementById('viewer-iframe');
       const loader = document.getElementById('viewer-loader');
-      if (!iframe || !loader || iframe.src === 'about:blank') return;
+      if (!loader) return;
       loader.classList.add('opacity-0');
       setTimeout(() => loader.classList.add('hidden'), 250);
     }
 
     function closeViewerModal() {
       document.getElementById('viewer-modal').classList.add('hidden');
+      document.getElementById('planillas-selector-bar').classList.add('hidden');
       document.getElementById('viewer-iframe').src = 'about:blank';
     }
 
@@ -1664,11 +1606,17 @@
       return typeof url === 'string' && url.includes('drive.google.com');
     }
 
+    function extractDriveFileId(url) {
+      if (!url || typeof url !== 'string') return null;
+      const match = url.match(/\/file\/d\/([^/]+)/) || url.match(/[?&]id=([^&]+)/);
+      return match && match[1] ? match[1] : null;
+    }
+
     function toDrivePreviewUrl(url) {
       if (!url) return 'about:blank';
-      const match = url.match(/\/file\/d\/([^/]+)/);
-      if (match && match[1]) {
-        return `https://drive.google.com/file/d/${match[1]}/preview`;
+      const fileId = extractDriveFileId(url);
+      if (fileId) {
+        return `https://drive.google.com/file/d/${fileId}/preview`;
       }
       return url;
     }
@@ -1683,24 +1631,50 @@
       const subtitleEl = document.getElementById('map-modal-subtitle');
       const imgEl = document.getElementById('uci-map-image');
       const svgEl = document.getElementById('uci-floorplan-svg');
+      const openBtn = document.getElementById('map-open-pdf-btn');
 
       document.getElementById('map-modal').classList.remove('hidden');
       const fitScale = window.innerWidth < 640 ? Math.max(0.45, (window.innerWidth - 24) / 880) : 0.85;
       resetMapTransform(fitScale);
 
-      // Intentar cargar la imagen real del plano (ej. ./mapa-uci.png en GitHub Pages)
+      // Enlace del botón superior para abrir la imagen original si el usuario lo prefiere
+      if (openBtn && imgUrl && imgUrl.startsWith('http')) {
+        openBtn.href = imgUrl;
+        openBtn.textContent = 'Abrir Drive';
+      }
+
+      // Intentar cargar la imagen real del plano (soporta archivos locales y enlaces de Google Drive)
       if (imgUrl && !imgUrl.startsWith('#demo')) {
+        const driveId = isGoogleDriveUrl(imgUrl) ? extractDriveFileId(imgUrl) : null;
+        const candidates = driveId
+          ? [
+              `https://drive.google.com/thumbnail?id=${driveId}&sz=w2000`,
+              `https://lh3.googleusercontent.com/d/${driveId}=w2000`
+            ]
+          : [imgUrl];
+
+        let attempt = 0;
+        imgEl.referrerPolicy = 'no-referrer';
+        subtitleEl.textContent = 'Cargando plano de la unidad...';
+
         imgEl.onload = () => {
           imgEl.classList.remove('hidden');
           svgEl.classList.add('hidden');
           subtitleEl.textContent = 'Pellizca con 2 dedos, usa la rueda o arrastra para moverte';
         };
+
         imgEl.onerror = () => {
-          imgEl.classList.add('hidden');
-          svgEl.classList.remove('hidden');
-          subtitleEl.textContent = 'Vista previa de respaldo · Sube mapa-uci.png a GitHub para ver tu plano real';
+          attempt++;
+          if (attempt < candidates.length) {
+            imgEl.src = candidates[attempt];
+          } else {
+            imgEl.classList.add('hidden');
+            svgEl.classList.remove('hidden');
+            subtitleEl.textContent = 'No se pudo cargar la imagen. Comprueba en Drive que sea "Cualquier persona con el enlace"';
+          }
         };
-        imgEl.src = imgUrl;
+
+        imgEl.src = candidates[0];
       } else {
         imgEl.classList.add('hidden');
         svgEl.classList.remove('hidden');
