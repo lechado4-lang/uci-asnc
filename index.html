@@ -91,6 +91,25 @@
     .animate-fade-up {
       animation: fadeSlideUp 0.22s ease-out forwards;
     }
+    /* Animaciones del foco interactivo (spotlight) del tour guiado */
+    @keyframes tourPulseRing {
+      0%, 100% {
+        box-shadow: 0 0 0 9999px rgba(15, 23, 42, 0.72), 0 0 0 0 rgba(156, 194, 91, 0.75);
+      }
+      50% {
+        box-shadow: 0 0 0 9999px rgba(15, 23, 42, 0.72), 0 0 0 8px rgba(156, 194, 91, 0);
+      }
+    }
+    .tour-spotlight-active {
+      animation: tourPulseRing 1.8s ease-in-out infinite;
+    }
+    @keyframes tourTapBounce {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-3px); }
+    }
+    .animate-tap-bounce {
+      animation: tourTapBounce 1.2s ease-in-out infinite;
+    }
   </style>
 </head>
 <body class="bg-slate-200/75 text-asnc-ink font-sans antialiased min-h-screen flex justify-center">
@@ -189,12 +208,15 @@
                 </span>
                 <span id="data-source-dot" class="w-2 h-2 rounded-full bg-asnc-lime" title="Catálogo integrado con enlaces reales"></span>
               </div>
-              <p class="text-[10px] font-semibold text-slate-500 truncate mt-0.5">Área Sanitaria Norte de Córdoba</p>
             </div>
           </div>
+          <!-- Acciones rápidas: Botón Tour + Botón Instalar + Píldora de Perfil + Botón Ajustes (oculto en producción) -->
+          <div id="header-actions" class="flex items-center gap-1.5 shrink-0">
+            <button id="tour-help-btn" onclick="startGuidedTour(true)" title="Ver tour guiado" aria-label="Ver tour guiado"
+              class="w-8 h-8 rounded-full bg-slate-100 text-slate-600 hover:bg-asnc-soft hover:text-asnc-green transition-colors text-xs font-extrabold flex items-center justify-center active:scale-95">
+              ?
+            </button>
 
-          <!-- Acciones rápidas: Botón Instalar + Píldora de Perfil + Botón Ajustes (oculto en producción) -->
-          <div class="flex items-center gap-1.5 shrink-0">
             <button id="install-app-btn" onclick="handleInstallClick()" title="Instalar app en el móvil"
               class="inline-flex items-center gap-1 px-2.5 py-2 rounded-full bg-asnc-green text-white hover:bg-asnc-dark transition-colors text-xs font-bold active:scale-95 shadow-sm">
               <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24">
@@ -222,7 +244,7 @@
         </div>
 
         <!-- Buscador instantáneo global -->
-        <div class="mt-3 relative">
+        <div id="search-bar-container" class="mt-3 relative">
           <svg class="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" />
           </svg>
@@ -260,7 +282,7 @@
         </div>
 
         <!-- Pestañas principales: General / Bienvenida vs Categoría Activa -->
-        <div class="grid grid-cols-2 gap-2 p-1.5 bg-white rounded-2xl border border-slate-200/80 shadow-card">
+        <div id="block-tabs-container" class="grid grid-cols-2 gap-2 p-1.5 bg-white rounded-2xl border border-slate-200/80 shadow-card">
           <button id="tab-bienvenida" onclick="switchBlock('Bienvenida')"
             class="py-3 px-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1.5">
             <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24">
@@ -908,6 +930,94 @@
       </div>
     </div>
 
+    <!-- =========================================================
+         8. MODAL DE TOUR GUIADO CON FOCO INTERACTIVO (SPOTLIGHT)
+         ========================================================= -->
+    <div id="tour-modal" class="hidden fixed inset-0 z-50">
+      <!-- Fondo oscuro completo (solo se usa en pasos sin elemento concreto) -->
+      <div id="tour-backdrop" class="hidden fixed inset-0 bg-slate-900/70 backdrop-blur-[2px] transition-opacity"></div>
+
+      <!-- Recorte luminoso que resalta exactamente dónde tocar -->
+      <div id="tour-spotlight" class="hidden fixed z-[51] rounded-2xl border-[3px] border-asnc-lime pointer-events-none transition-all duration-300 ease-out tour-spotlight-active">
+        <div id="tour-tap-badge" class="absolute -bottom-8 left-1/2 -translate-x-1/2 inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-asnc-green text-white text-[10px] font-extrabold tracking-wide shadow-lg whitespace-nowrap animate-tap-bounce">
+          <svg class="w-3 h-3 shrink-0" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M15.042 21.672L13.684 16.6m0 0l-2.51 2.225.569-9.47 5.227 7.917-3.286-.672zM12 2.25V4.5m5.834.166l-1.591 1.591M20.25 10.5H18M7.757 14.743l-1.59 1.59M6 10.5H3.75m4.007-4.243l-1.59-1.59" />
+          </svg>
+          <span id="tour-tap-label">Toca aquí</span>
+        </div>
+      </div>
+
+      <!-- Capa invisible para bloquear clics accidentales fuera de la tarjeta -->
+      <div class="fixed inset-0 z-[51]" aria-hidden="true"></div>
+
+      <!-- Contenedor flotante de la tarjeta explicativa (se posiciona arriba, abajo o centrado) -->
+      <div id="tour-card-wrapper" class="fixed inset-x-0 z-[52] flex justify-center px-4 pointer-events-none transition-all duration-300">
+        <div id="tour-card" class="w-full max-w-sm bg-white rounded-3xl p-4 sm:p-5 shadow-2xl border border-slate-100 pointer-events-auto animate-fade-up space-y-3">
+          <!-- Cabecera: paso actual (ej. 1 de 5), perfil y botón omitir -->
+          <div class="flex items-center justify-between gap-2">
+            <div class="flex items-center gap-2">
+              <span id="tour-step-counter" class="px-2.5 py-1 rounded-full bg-asnc-soft text-asnc-green text-[11px] font-extrabold tracking-wide">
+                1 de 5
+              </span>
+              <span id="tour-profile-badge" class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-600 text-[10px] font-bold">
+                Enfermería
+              </span>
+            </div>
+            <button onclick="closeGuidedTour(true)" class="text-xs font-bold text-slate-400 hover:text-slate-600 px-2 py-1 rounded-lg hover:bg-slate-100 transition-colors">
+              Omitir
+            </button>
+          </div>
+
+          <!-- Barra de progreso -->
+          <div class="w-full h-1.5 bg-slate-100 rounded-full overflow-hidden">
+            <div id="tour-progress-bar" class="h-full bg-asnc-green rounded-full transition-all duration-300" style="width: 20%"></div>
+          </div>
+
+          <!-- Contenido visual del paso -->
+          <div class="flex items-start gap-3 pt-0.5">
+            <div id="tour-icon-box" class="w-11 h-11 rounded-2xl bg-asnc-soft text-asnc-green flex items-center justify-center shadow-sm shrink-0 mt-0.5">
+              <!-- Icono inyectado por JS -->
+            </div>
+            <div class="flex-1 min-w-0 space-y-1">
+              <h3 id="tour-title" class="text-base font-extrabold text-asnc-ink leading-snug">
+                Bienvenid@ a UCI ASNC
+              </h3>
+              <p id="tour-description" class="text-xs text-slate-600 leading-relaxed">
+                Descripción del paso actual.
+              </p>
+            </div>
+          </div>
+
+          <!-- Consejo práctico adaptado al perfil -->
+          <div id="tour-tip-box" class="p-2.5 rounded-2xl bg-asnc-bg border border-asnc-lime/40 text-left flex items-start gap-2">
+            <span class="w-4 h-4 rounded-full bg-asnc-lime/35 text-asnc-dark flex items-center justify-center text-[10px] font-extrabold shrink-0 mt-0.5">
+              i
+            </span>
+            <p id="tour-tip-text" class="text-[11px] text-slate-600 leading-relaxed">
+              Consejo práctico.
+            </p>
+          </div>
+
+          <!-- Puntos de navegación -->
+          <div id="tour-dots" class="flex items-center justify-center gap-1.5">
+            <!-- Generado por JS -->
+          </div>
+
+          <!-- Controles Anterior / Siguiente -->
+          <div class="flex items-center gap-2 pt-0.5">
+            <button id="tour-prev-btn" onclick="prevTourStep()"
+              class="px-4 py-2.5 rounded-xl bg-slate-100 text-slate-600 text-xs font-bold hover:bg-slate-200 transition-colors">
+              Anterior
+            </button>
+            <button id="tour-next-btn" onclick="nextTourStep()"
+              class="flex-1 py-2.5 rounded-xl bg-asnc-green text-white text-xs font-bold hover:bg-asnc-dark transition-colors shadow-sm">
+              Siguiente
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+
     <!-- Toast de notificaciones (reemplaza alert/confirm) -->
     <div id="toast" class="hidden fixed bottom-5 left-1/2 -translate-x-1/2 z-[60] px-4 py-2.5 rounded-xl bg-asnc-ink text-white text-xs font-semibold shadow-xl flex items-center gap-2 max-w-[90vw]">
       <span class="w-2 h-2 rounded-full bg-asnc-lime shrink-0"></span>
@@ -1239,6 +1349,7 @@
 
       if (state.profile) {
         showMainApp();
+        maybeAutoStartTour();
       } else {
         document.getElementById('profile-screen').classList.remove('hidden');
       }
@@ -1257,6 +1368,7 @@
       state.activeTag = 'Todas';
       showMainApp();
       showToast(`Perfil seleccionado: ${profile === 'TCAE' ? 'TCAEs' : 'Enfermería'}`);
+      maybeAutoStartTour();
     }
 
     function openProfileSwitcher() {
@@ -1401,7 +1513,7 @@
           : '';
 
         return `
-          <button onclick="handleResourceClick('${escapeJsAttr(r.id)}')"
+          <button data-resource-id="${escapeJsAttr(r.id)}" onclick="handleResourceClick('${escapeJsAttr(r.id)}')"
             class="w-full text-left p-4 rounded-2xl bg-white border border-slate-200/80 hover:border-asnc-green active:scale-[0.99] transition-all shadow-card flex items-start gap-3.5 group focus:outline-none focus:ring-2 focus:ring-asnc-green/30">
             <div class="w-11 h-11 rounded-xl ${meta.bgClass} ${meta.textClass} flex items-center justify-center shrink-0 mt-0.5">
               ${meta.icon}
@@ -2444,6 +2556,246 @@ self.addEventListener('fetch', (event) => {
       document.getElementById('notice-banner').classList.remove('hidden');
       closeSettingsModal();
       showToast('Banner de bienvenida restaurado');
+    }
+
+    /**
+     * =========================================================
+     * TOUR GUIADO INTERACTIVO CON FOCO (SPOTLIGHT) POR CATEGORÍA
+     * =========================================================
+     */
+    const tourState = {
+      step: 0,
+      steps: [],
+      isOpen: false
+    };
+
+    function getTourSteps(profile) {
+      const isTcae = profile === 'TCAE';
+      const roleLabel = isTcae ? 'TCAEs' : 'Enfermería';
+
+      return [
+        {
+          target: null,
+          tapLabel: '',
+          title: `¡Bienvenid@ a UCI ASNC!`,
+          description: `Has entrado con el perfil de ${roleLabel}. En los siguientes pasos te señalaremos exactamente dónde tocar para encontrar todo desde tu primer turno.`,
+          tip: 'Los documentos y planillas se actualizan automáticamente desde la nube sin tener que reinstalar la app.',
+          icon: `<svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v2.25m6.364.386l-1.591 1.591M21 12h-2.25m-.386 6.364l-1.591-1.591M12 18.75V21m-4.773-4.227l-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0z" /></svg>`
+        },
+        {
+          target: '#block-tabs-container',
+          tapLabel: `Toca aquí para cambiar entre General y ${roleLabel}`,
+          beforeShow: () => {
+            if (state.searchQuery) clearSearch();
+          },
+          title: `Cambia entre General y ${roleLabel}`,
+          description: isTcae
+            ? 'Toca "General / Bienvenida" para lo común de la UCI, o pulsa en "TCAEs" para abrir lencería, limpieza, dietas, bombas FreeGo y colchones.'
+            : 'Toca "General / Bienvenida" para lo común de la UCI, o pulsa en "Enfermería" para abrir protocolos propios como Farmacia UCI.',
+          tip: 'Cada sección tiene sus propias etiquetas debajo para filtrar en un toque.',
+          icon: `<svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6A2.25 2.25 0 016 3.75h2.25A2.25 2.25 0 0110.5 6v2.25a2.25 2.25 0 01-2.25 2.25H6a2.25 2.25 0 01-2.25-2.25V6zM3.75 15.75A2.25 2.25 0 016 13.5h2.25a2.25 2.25 0 012.25 2.25V18a2.25 2.25 0 01-2.25 2.25H6A2.25 2.25 0 013.75 18v-2.25zM13.5 6a2.25 2.25 0 012.25-2.25H18A2.25 2.25 0 0120.25 6v2.25A2.25 2.25 0 0118 10.5h-2.25a2.25 2.25 0 01-2.25-2.25V6zM13.5 15.75a2.25 2.25 0 012.25-2.25H18a2.25 2.25 0 012.25 2.25V18A2.25 2.25 0 0118 20.25h-2.25A2.25 2.25 0 0113.5 18v-2.25z" /></svg>`
+        },
+        {
+          target: '#search-bar-container',
+          tapLabel: 'Escribe aquí para buscar al instante',
+          title: 'Buscador rápido',
+          description: isTcae
+            ? 'Toca en esta barra y escribe palabras como "dietas", "FreeGo" o "limpieza" para localizar cualquier documento sin buscar carpeta por carpeta.'
+            : 'Toca en esta barra y escribe palabras como "farmacia", "acogida" o "RRHH" para localizar cualquier protocolo al instante.',
+          tip: 'Busca automáticamente tanto en General como en tu categoría profesional.',
+          icon: `<svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" /></svg>`
+        },
+        {
+          target: '[data-resource-id="res-planillas-2026"]',
+          fallbackTarget: '#resources-list',
+          tapLabel: 'Toca aquí para abrir las Planillas',
+          beforeShow: () => {
+            if (state.searchQuery) clearSearch();
+            if (state.activeBlock !== 'Bienvenida' || state.activeTag !== 'Todas') {
+              state.activeBlock = 'Bienvenida';
+              state.activeTag = 'Todas';
+              updateBlockTabsUI();
+              renderTagFilters();
+              renderResources();
+            }
+          },
+          title: 'Planillas 2026 y Mapa UCI',
+          description: `Toca esta tarjeta e introduce la clave de la unidad para ver directamente las planillas de ${roleLabel}. Justo debajo en esta lista también tienes el Mapa UCI con zoom táctil.`,
+          tip: 'Al desbloquear las planillas podrás cambiar entre Mes Presente y Mes Próximo durante toda la sesión.',
+          icon: `<svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0v-7.5A2.25 2.25 0 015.25 9h13.5A2.25 2.25 0 0121 11.25v7.5" /></svg>`
+        },
+        {
+          target: '#header-actions',
+          tapLabel: 'Instalar · Perfil · Repetir guía (?)',
+          title: 'Instálala o cambia de perfil',
+          description: 'En esta barra superior puedes tocar "Instalar" para guardar la app con su icono en tu móvil, cambiar tu categoría profesional o pulsar "?" cuando quieras repetir esta guía.',
+          tip: '¡Todo listo! Pulsa en "¡Empezar!" para explorar la app libremente.',
+          icon: `<svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.5 1.5H8.25A2.25 2.25 0 006 3.75v16.5a2.25 2.25 0 002.25 2.25h7.5A2.25 2.25 0 0018 20.25V3.75a2.25 2.25 0 00-2.25-2.25H13.5m-3 0V3h3V1.5m-3 0h3m-3 18.75h3" /></svg>`
+        }
+      ];
+    }
+
+    function maybeAutoStartTour() {
+      const tourKey = `uci_asnc_tour_done_${state.profile || 'default'}`;
+      if (localStorage.getItem(tourKey) !== 'true') {
+        setTimeout(() => startGuidedTour(false), 320);
+      }
+    }
+
+    function startGuidedTour(force = false) {
+      if (!state.profile) return;
+      const tourKey = `uci_asnc_tour_done_${state.profile}`;
+      if (!force && localStorage.getItem(tourKey) === 'true') return;
+
+      tourState.steps = getTourSteps(state.profile);
+      tourState.step = 0;
+      tourState.isOpen = true;
+      document.getElementById('tour-profile-badge').textContent = state.profile === 'TCAE' ? 'TCAEs' : 'Enfermería';
+      document.getElementById('tour-modal').classList.remove('hidden');
+      renderTourStep();
+    }
+
+    function renderTourStep() {
+      const total = tourState.steps.length;
+      const current = tourState.steps[tourState.step];
+      if (!current) return;
+
+      // Preparar la vista si el paso necesita asegurar que el elemento sea visible
+      if (typeof current.beforeShow === 'function') {
+        current.beforeShow();
+      }
+
+      document.getElementById('tour-step-counter').textContent = `${tourState.step + 1} de ${total}`;
+      document.getElementById('tour-progress-bar').style.width = `${((tourState.step + 1) / total) * 100}%`;
+      document.getElementById('tour-icon-box').innerHTML = current.icon;
+      document.getElementById('tour-title').textContent = current.title;
+      document.getElementById('tour-description').textContent = current.description;
+      document.getElementById('tour-tip-text').textContent = current.tip;
+
+      const prevBtn = document.getElementById('tour-prev-btn');
+      const nextBtn = document.getElementById('tour-next-btn');
+
+      prevBtn.classList.toggle('hidden', tourState.step === 0);
+      nextBtn.textContent = tourState.step === total - 1 ? '¡Empezar!' : 'Siguiente';
+
+      const dotsContainer = document.getElementById('tour-dots');
+      dotsContainer.innerHTML = tourState.steps.map((_, idx) => `
+        <button onclick="goToTourStep(${idx})" aria-label="Ir al paso ${idx + 1}"
+          class="h-2 rounded-full transition-all ${idx === tourState.step ? 'w-6 bg-asnc-green' : 'w-2 bg-slate-200 hover:bg-slate-300'}">
+        </button>
+      `).join('');
+
+      positionTourSpotlight(current);
+    }
+
+    /**
+     * Calcula la posición exacta del elemento a resaltar y sitúa la tarjeta explicativa sin taparlo
+     */
+    function positionTourSpotlight(stepObj) {
+      const backdrop = document.getElementById('tour-backdrop');
+      const spotlight = document.getElementById('tour-spotlight');
+      const tapBadge = document.getElementById('tour-tap-badge');
+      const tapLabel = document.getElementById('tour-tap-label');
+      const cardWrapper = document.getElementById('tour-card-wrapper');
+
+      let targetEl = stepObj.target ? document.querySelector(stepObj.target) : null;
+      if (!targetEl && stepObj.fallbackTarget) {
+        targetEl = document.querySelector(stepObj.fallbackTarget);
+      }
+
+      // Si no hay elemento concreto (Paso 1 de bienvenida), centramos la tarjeta
+      if (!targetEl) {
+        spotlight.classList.add('hidden');
+        backdrop.classList.remove('hidden');
+        cardWrapper.style.top = '50%';
+        cardWrapper.style.bottom = 'auto';
+        cardWrapper.style.transform = 'translateY(-50%)';
+        return;
+      }
+
+      // Desplazar suavemente si el elemento está fuera de la pantalla visible
+      const initialRect = targetEl.getBoundingClientRect();
+      if (initialRect.top < 12 || initialRect.bottom > window.innerHeight - 12) {
+        targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+
+      const applyGeometry = () => {
+        if (!tourState.isOpen) return;
+        const rect = targetEl.getBoundingClientRect();
+        const pad = 6;
+
+        backdrop.classList.add('hidden');
+        spotlight.classList.remove('hidden');
+        spotlight.style.top = `${Math.max(4, rect.top - pad)}px`;
+        spotlight.style.left = `${Math.max(4, rect.left - pad)}px`;
+        spotlight.style.width = `${Math.min(window.innerWidth - 8, rect.width + pad * 2)}px`;
+        spotlight.style.height = `${rect.height + pad * 2}px`;
+
+        if (stepObj.tapLabel) {
+          tapLabel.textContent = stepObj.tapLabel;
+          tapBadge.classList.remove('hidden');
+        } else {
+          tapBadge.classList.add('hidden');
+        }
+
+        // Colocar la tarjeta abajo si el foco está en la mitad superior, o arriba si está en la inferior
+        const targetCenterY = rect.top + rect.height / 2;
+        cardWrapper.style.transform = 'none';
+        if (targetCenterY < window.innerHeight * 0.5) {
+          cardWrapper.style.top = 'auto';
+          cardWrapper.style.bottom = '16px';
+          tapBadge.style.bottom = '-30px';
+          tapBadge.style.top = 'auto';
+        } else {
+          cardWrapper.style.top = '16px';
+          cardWrapper.style.bottom = 'auto';
+          tapBadge.style.top = '-30px';
+          tapBadge.style.bottom = 'auto';
+        }
+      };
+
+      applyGeometry();
+      // Recalcular tras el scroll suave en móviles
+      setTimeout(applyGeometry, 320);
+    }
+
+    // Recalcular el foco si el usuario gira el móvil o cambia el tamaño de ventana
+    window.addEventListener('resize', () => {
+      if (tourState.isOpen && tourState.steps[tourState.step]) {
+        positionTourSpotlight(tourState.steps[tourState.step]);
+      }
+    });
+
+    function nextTourStep() {
+      if (tourState.step < tourState.steps.length - 1) {
+        tourState.step++;
+        renderTourStep();
+      } else {
+        closeGuidedTour(true);
+      }
+    }
+
+    function prevTourStep() {
+      if (tourState.step > 0) {
+        tourState.step--;
+        renderTourStep();
+      }
+    }
+
+    function goToTourStep(idx) {
+      if (idx >= 0 && idx < tourState.steps.length) {
+        tourState.step = idx;
+        renderTourStep();
+      }
+    }
+
+    function closeGuidedTour(markDone = true) {
+      tourState.isOpen = false;
+      document.getElementById('tour-modal').classList.add('hidden');
+      document.getElementById('tour-spotlight').classList.add('hidden');
+      if (markDone && state.profile) {
+        localStorage.setItem(`uci_asnc_tour_done_${state.profile}`, 'true');
+      }
     }
 
     /**
