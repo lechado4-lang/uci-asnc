@@ -247,8 +247,8 @@
             </svg>
           </div>
           <div class="flex-1 min-w-0">
-            <p class="text-[11px] font-extrabold uppercase tracking-wider text-asnc-lime">Bienvenid@ a la UCI ASNC</p>
-            <p class="text-xs text-white/95 mt-0.5 leading-relaxed">
+            <p id="notice-title" class="text-[11px] font-extrabold uppercase tracking-wider text-asnc-lime">Bienvenid@ a la UCI ASNC</p>
+            <p id="notice-text" class="text-xs text-white/95 mt-0.5 leading-relaxed">
               Consulta la guía de acogida, el mapa de la unidad, las planillas de turnos y los procedimientos específicos de tu categoría.
             </p>
           </div>
@@ -961,6 +961,9 @@
     /**
      * 4 enlaces reales de las Planillas UCI 2026 (sin alterar ninguna URL)
      */
+    const LIVE_SHEETS_CONTENIDOS_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vT4_h0GehhqWfYgDlLFPbIneqqdZkNr2bTfcJrcX1l1Hop-DBF0ItYeIOSz2khbpCYwd8GvrZtCIH7U/pub?gid=0&single=true&output=csv';
+    const LIVE_SHEETS_CONFIG_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vT4_h0GehhqWfYgDlLFPbIneqqdZkNr2bTfcJrcX1l1Hop-DBF0ItYeIOSz2khbpCYwd8GvrZtCIH7U/pub?gid=1700712196&single=true&output=csv';
+
     const PLANILLAS_2026 = [
       {
         id: 'enf-presente',
@@ -991,6 +994,9 @@
         url: 'https://docs.google.com/spreadsheets/d/e/2PACX-1vRpdnxi0RhHeRJQtHlYGhpEA0qkHTOht81_jE0IK7WMVYUVbHA8-Si8fRyGwnw9HBV_ho_qfwyFMWTt/pubhtml?gid=1899696303&single=true&range=B59:AK89'
       }
     ];
+
+    // Planillas activas (se actualizan automáticamente si se modifican en Google Sheets)
+    let activePlanillas = PLANILLAS_2026.map(p => ({ ...p }));
 
     /**
      * Catálogo inicial con todos los enlaces reales proporcionados por el usuario
@@ -1159,7 +1165,7 @@
       searchQuery: '',
       resources: loadInitialResources(),
       usingLiveSheets: false,
-      sheetsUrl: localStorage.getItem('uci_asnc_sheets_url') || '',
+      sheetsUrl: localStorage.getItem('uci_asnc_sheets_url') || LIVE_SHEETS_CONTENIDOS_URL,
       unitPassword: localStorage.getItem('uci_asnc_password') || 'UCI2026',
       sessionUnlocked: sessionStorage.getItem('uci_asnc_unlocked') === 'true',
       pendingProtectedResource: null,
@@ -1237,6 +1243,9 @@
       } else {
         showProfileScreen();
       }
+
+      // Sincronizar automáticamente Contenidos y Configuración desde Google Sheets en vivo
+      syncLiveGoogleSheets(true);
     });
 
     function persistResources() {
@@ -1583,7 +1592,8 @@
         planillasBar.classList.remove('hidden');
 
         // Preseleccionar la planilla del mes presente según el perfil activo
-        state.activePlanillaId = state.profile === 'TCAE' ? 'tcae-presente' : 'enf-presente';
+        const preferred = activePlanillas.find(p => p.profile === state.profile) || activePlanillas[0];
+        state.activePlanillaId = preferred ? preferred.id : 'enf-presente';
         renderPlanillasTabs();
         loadSelectedPlanilla(state.activePlanillaId);
         modal.classList.remove('hidden');
@@ -1605,13 +1615,13 @@
 
     function renderPlanillasTabs() {
       const container = document.getElementById('planillas-tabs');
-      container.innerHTML = PLANILLAS_2026.map(p => {
+      container.innerHTML = activePlanillas.map(p => {
         const isActive = state.activePlanillaId === p.id;
         const classes = isActive
           ? 'bg-asnc-green text-white border-asnc-green shadow-sm'
           : 'bg-white text-slate-700 border-slate-200 hover:border-asnc-green hover:text-asnc-green';
         return `
-          <button onclick="loadSelectedPlanilla('${p.id}')"
+          <button onclick="loadSelectedPlanilla('${escapeJsAttr(p.id)}')"
             class="px-2.5 py-2 rounded-xl border text-[11px] font-bold transition-all active:scale-95 text-center leading-tight ${classes}">
             ${escapeHtml(p.shortLabel)}
           </button>
@@ -1620,7 +1630,8 @@
     }
 
     function loadSelectedPlanilla(planillaId) {
-      const planilla = PLANILLAS_2026.find(p => p.id === planillaId) || PLANILLAS_2026[0];
+      const planilla = activePlanillas.find(p => p.id === planillaId) || activePlanillas[0];
+      if (!planilla) return;
       state.activePlanillaId = planilla.id;
       renderPlanillasTabs();
 
@@ -2042,7 +2053,8 @@
       feedback.className = 'text-xs font-semibold text-slate-500 mt-1';
 
       try {
-        const response = await fetch(url);
+        const cacheBuster = (url.includes('?') ? '&' : '?') + '_t=' + Date.now();
+        const response = await fetch(url + cacheBuster, { cache: 'no-store' });
         if (!response.ok) throw new Error('No se pudo descargar el archivo CSV.');
         const csvText = await response.text();
         const parsed = parseSheetsCsv(csvText);
@@ -2051,26 +2063,154 @@
           throw new Error('No se encontraron filas válidas. Verifica las cabeceras.');
         }
 
-        state.resources = parsed;
-        state.usingLiveSheets = true;
-        state.sheetsUrl = url;
-        localStorage.setItem('uci_asnc_sheets_url', url);
+        applySheetCatalog(parsed, url);
+        await syncConfigFromSheets();
 
-        updateSettingsStatusUI();
-        renderAdminResourcesList();
-        renderTagFilters();
-        renderResources();
-
-        feedback.textContent = `¡Conectado! ${parsed.length} recursos cargados en vivo.`;
+        feedback.textContent = `¡Conectado! ${state.resources.length} recursos cargados en vivo.`;
         feedback.className = 'text-xs font-semibold text-asnc-green mt-1';
-        showToast('Datos cargados desde Google Sheets');
+        showToast('Datos actualizados desde Google Sheets');
       } catch (error) {
         feedback.textContent = `Error: ${error.message}`;
         feedback.className = 'text-xs font-semibold text-red-600 mt-1';
       }
     }
 
-    function parseSheetsCsv(csvText) {
+    /**
+     * Sincronización automática en segundo plano al abrir la app (Contenidos + Configuración)
+     */
+    async function syncLiveGoogleSheets(silent = false) {
+      const targetUrl = state.sheetsUrl || LIVE_SHEETS_CONTENIDOS_URL;
+      const cacheSuffix = (u) => (u.includes('?') ? '&' : '?') + '_t=' + Date.now();
+
+      try {
+        const [contenidosRes, configRes] = await Promise.allSettled([
+          fetch(targetUrl + cacheSuffix(targetUrl), { cache: 'no-store' }),
+          fetch(LIVE_SHEETS_CONFIG_URL + cacheSuffix(LIVE_SHEETS_CONFIG_URL), { cache: 'no-store' })
+        ]);
+
+        if (contenidosRes.status === 'fulfilled' && contenidosRes.value.ok) {
+          const csvText = await contenidosRes.value.text();
+          const parsed = parseSheetsCsv(csvText);
+          if (parsed.length > 0) {
+            applySheetCatalog(parsed, targetUrl);
+          }
+        }
+
+        if (configRes.status === 'fulfilled' && configRes.value.ok) {
+          const cfgText = await configRes.value.text();
+          applyConfigFromCsv(cfgText);
+        }
+
+        if (!silent) {
+          showToast('Sincronizado con Google Sheets');
+        }
+      } catch (err) {
+        console.warn('Sin conexión con Google Sheets, usando caché local:', err);
+      }
+    }
+
+    async function syncConfigFromSheets() {
+      try {
+        const sep = LIVE_SHEETS_CONFIG_URL.includes('?') ? '&' : '?';
+        const res = await fetch(LIVE_SHEETS_CONFIG_URL + sep + '_t=' + Date.now(), { cache: 'no-store' });
+        if (res.ok) {
+          applyConfigFromCsv(await res.text());
+        }
+      } catch (err) {
+        console.warn('No se pudo leer pestaña Configuración:', err);
+      }
+    }
+
+    /**
+     * Agrupa las filas de tipo "Planillas" en una sola tarjeta con sus pestañas interactivas
+     */
+    function applySheetCatalog(parsed, sourceUrl) {
+      const planillaRows = parsed.filter(r => r.activo && (r.tipo || '').toLowerCase().includes('planilla'));
+      const otherRows = parsed.filter(r => !(r.tipo || '').toLowerCase().includes('planilla'));
+
+      if (planillaRows.length > 0) {
+        activePlanillas = planillaRows.map((p, idx) => {
+          const tLower = p.titulo.toLowerCase();
+          const isTcae = tLower.includes('tcae');
+          const isProx = tLower.includes('próximo') || tLower.includes('proximo');
+          let shortLabel = p.titulo;
+          if (tLower.includes('enfermer') || isTcae) {
+            shortLabel = `${isTcae ? 'TCAEs' : 'Enfermería'} · ${isProx ? 'Próximo' : 'Actual'}`;
+          }
+          return {
+            id: `sheet-planilla-${idx}`,
+            shortLabel,
+            title: p.titulo,
+            profile: isTcae ? 'TCAE' : 'Enfermería',
+            url: p.url
+          };
+        });
+
+        const firstPlanilla = planillaRows[0];
+        otherRows.unshift({
+          id: 'res-planillas-2026',
+          bloque: firstPlanilla.bloque || 'Bienvenida',
+          etiqueta: firstPlanilla.etiqueta || 'Gestión de RRHH',
+          titulo: 'Planillas UCI 2026',
+          descripcion: 'Turnos actuales y próximos de Enfermería y TCAEs (acceso con contraseña).',
+          tipo: 'Planillas',
+          url: firstPlanilla.url,
+          protegido: firstPlanilla.protegido,
+          activo: true,
+          orden: firstPlanilla.orden || 1
+        });
+      }
+
+      state.resources = otherRows;
+      state.usingLiveSheets = true;
+      state.sheetsUrl = sourceUrl;
+      localStorage.setItem('uci_asnc_sheets_url', sourceUrl);
+      persistResources();
+
+      updateSettingsStatusUI();
+      renderAdminResourcesList();
+      renderTagFilters();
+      renderResources();
+    }
+
+    /**
+     * Aplica la contraseña y los textos del banner desde la pestaña "Configuracion"
+     */
+    function applyConfigFromCsv(csvText) {
+      const rows = parseCsvMatrix(csvText);
+      if (rows.length < 2) return;
+
+      const config = {};
+      rows.slice(1).forEach(r => {
+        const key = (r[0] || '').trim().toLowerCase();
+        const val = (r[1] || '').trim();
+        if (key) config[key] = val;
+      });
+
+      if (config.clave_planillas) {
+        state.unitPassword = config.clave_planillas;
+        localStorage.setItem('uci_asnc_password', config.clave_planillas);
+        const passInput = document.getElementById('admin-pass-input');
+        if (passInput) passInput.value = config.clave_planillas;
+      }
+
+      if (config.aviso_titulo) {
+        const titleEl = document.getElementById('notice-title');
+        if (titleEl) titleEl.textContent = config.aviso_titulo;
+      }
+
+      if (typeof config.aviso_texto !== 'undefined') {
+        const textEl = document.getElementById('notice-text');
+        const bannerEl = document.getElementById('notice-banner');
+        if (config.aviso_texto === '') {
+          if (bannerEl) bannerEl.classList.add('hidden');
+        } else if (textEl) {
+          textEl.textContent = config.aviso_texto;
+        }
+      }
+    }
+
+    function parseCsvMatrix(csvText) {
       const rows = [];
       let currentRow = [];
       let currentVal = '';
@@ -2103,7 +2243,11 @@
         currentRow.push(currentVal.trim());
         rows.push(currentRow);
       }
+      return rows;
+    }
 
+    function parseSheetsCsv(csvText) {
+      const rows = parseCsvMatrix(csvText);
       if (rows.length < 2) return [];
 
       const headers = rows[0].map(h => h.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
