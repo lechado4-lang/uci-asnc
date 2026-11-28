@@ -311,7 +311,7 @@
           </button>
         </div>
 
-        <!-- Barra de progreso de secciones vistas (solo visible en categorías profesionales) -->
+        <!-- Barra de progreso de recursos vistos (solo visible en categorías profesionales) -->
         <div id="category-progress-card" class="hidden p-3 rounded-2xl bg-white border border-slate-200/80 shadow-card space-y-2 animate-fade-up">
           <div class="flex items-center justify-between gap-2">
             <div class="flex items-center gap-1.5 min-w-0">
@@ -320,10 +320,10 @@
                   <path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" />
                 </svg>
               </span>
-              <span id="category-progress-title" class="text-xs font-bold text-asnc-ink truncate">Progreso de secciones</span>
+              <span id="category-progress-title" class="text-xs font-bold text-asnc-ink truncate">Progreso de recursos</span>
             </div>
             <span id="category-progress-summary" class="text-[11px] font-bold text-asnc-green bg-asnc-soft px-2.5 py-0.5 rounded-full whitespace-nowrap shrink-0">
-              0 vistas · 0 pendientes
+              0 vistos · 0 pendientes
             </span>
           </div>
           <div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden">
@@ -1200,6 +1200,24 @@
       }
     }
 
+    function loadTagOrder() {
+      try {
+        const saved = localStorage.getItem('uci_asnc_tag_order_v1');
+        const parsed = saved ? JSON.parse(saved) : [];
+        return Array.isArray(parsed) ? parsed : [];
+      } catch (err) {
+        return [];
+      }
+    }
+
+    function persistTagOrder() {
+      try {
+        localStorage.setItem('uci_asnc_tag_order_v1', JSON.stringify(state.tagOrder));
+      } catch (err) {
+        console.warn('No se pudo guardar el orden de etiquetas:', err);
+      }
+    }
+
     /**
      * Catálogo de respaldo integrado (se sobrescribe automáticamente al sincronizar con Google Sheets)
      */
@@ -1389,7 +1407,8 @@
       settingsTab: 'crud',
       deleteConfirmId: null,
       viewedTags: loadViewedTags(),
-      viewedResources: loadViewedResources()
+      viewedResources: loadViewedResources(),
+      tagOrder: loadTagOrder()
     };
 
     const mapState = {
@@ -1439,173 +1458,7 @@
     }
 
     /**
-     * Inicialización al cargar la aplicación
-     */
-    document.addEventListener('DOMContentLoaded', () => {
-      try {
-        const logoSvg = createAsncLogoSVG();
-        const welcomeLogo = document.getElementById('welcome-logo-container');
-        const headerLogo = document.getElementById('header-logo-container');
-        if (welcomeLogo) welcomeLogo.innerHTML = logoSvg;
-        if (headerLogo) headerLogo.innerHTML = logoSvg;
-
-        const passInput = document.getElementById('admin-pass-input');
-        if (passInput) passInput.value = state.unitPassword;
-
-        const sheetsInput = document.getElementById('sheets-csv-input');
-        if (sheetsInput) sheetsInput.value = state.sheetsUrl;
-
-        if (state.noticeDismissed) {
-          const banner = document.getElementById('notice-banner');
-          if (banner) banner.classList.add('hidden');
-        }
-
-        // Mostrar botón de administración solo si se entra con ?admin=1
-        const params = new URLSearchParams(window.location.search);
-        if (params.get('admin') === '1') {
-          const gearBtn = document.getElementById('admin-gear-btn');
-          if (gearBtn) gearBtn.classList.remove('hidden');
-        }
-
-        // Buscador instantáneo
-        const searchInput = document.getElementById('search-input');
-        const clearBtn = document.getElementById('clear-search-btn');
-        if (searchInput) {
-          searchInput.addEventListener('input', (e) => {
-            state.searchQuery = e.target.value.trim();
-            if (clearBtn) clearBtn.classList.toggle('hidden', !state.searchQuery);
-            renderResources();
-          });
-          searchInput.addEventListener('keydown', (e) => {
-            if (e.key === 'Escape') {
-              toggleSearchBar(false);
-            }
-          });
-        }
-
-        initMapInteractions();
-        initInstallPrompt();
-        registerPwaServiceWorker();
-        updateSettingsStatusUI();
-
-        if (state.profile) {
-          showMainApp();
-          maybeAutoStartTour();
-        } else {
-          document.getElementById('profile-screen').classList.remove('hidden');
-          document.getElementById('main-app').classList.add('hidden');
-        }
-
-        // Sincronizar automáticamente en segundo plano con Google Sheets
-        syncLiveGoogleSheets(true);
-      } catch (err) {
-        console.error('Error al inicializar UCI ASNC:', err);
-      }
-    });
-
-    function selectProfile(profile) {
-      state.profile = profile;
-      localStorage.setItem('uci_asnc_profile', profile);
-      showMainApp();
-      maybeAutoStartTour();
-    }
-
-    function openProfileSwitcher() {
-      document.getElementById('main-app').classList.add('hidden');
-      document.getElementById('profile-screen').classList.remove('hidden');
-    }
-
-    function showMainApp() {
-      document.getElementById('profile-screen').classList.add('hidden');
-      document.getElementById('main-app').classList.remove('hidden');
-
-      const roleLabel = state.profile === 'TCAE' ? 'TCAEs' : 'Enfermería';
-      document.getElementById('header-profile-label').textContent = roleLabel;
-      document.getElementById('tab-perfil-text').textContent = roleLabel;
-
-      if (state.activeBlock !== 'Bienvenida') {
-        state.activeBlock = state.profile;
-      }
-
-      updateBlockTabsUI();
-      renderCategoryProgress();
-      renderTagFilters();
-      renderResources();
-    }
-
-    function updateBlockTabsUI() {
-      const tabBienv = document.getElementById('tab-bienvenida');
-      const tabPerfil = document.getElementById('tab-perfil');
-      const activeClasses = 'py-3 px-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1.5 bg-asnc-green text-white shadow-sm';
-      const inactiveClasses = 'py-3 px-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1.5 text-slate-600 hover:bg-asnc-bg hover:text-asnc-ink';
-
-      if (state.activeBlock === 'Bienvenida') {
-        tabBienv.className = activeClasses;
-        tabPerfil.className = inactiveClasses;
-      } else {
-        tabBienv.className = inactiveClasses;
-        tabPerfil.className = activeClasses;
-      }
-    }
-
-    function switchBlock(block) {
-      state.activeBlock = block;
-      state.activeTag = 'Todas';
-      updateBlockTabsUI();
-      renderCategoryProgress();
-      renderTagFilters();
-      renderResources();
-    }
-
-    /**
-     * Muestra u oculta la barra de búsqueda desde el icono de lupa de la cabecera
-     */
-    function toggleSearchBar(forceOpen) {
-      const container = document.getElementById('search-bar-container');
-      const toggleBtn = document.getElementById('search-toggle-btn');
-      const searchInput = document.getElementById('search-input');
-      if (!container || !toggleBtn) return;
-
-      const isCurrentlyHidden = container.classList.contains('hidden');
-      const shouldOpen = typeof forceOpen === 'boolean' ? forceOpen : isCurrentlyHidden;
-
-      container.classList.toggle('hidden', !shouldOpen);
-      toggleBtn.setAttribute('aria-expanded', shouldOpen ? 'true' : 'false');
-
-      if (shouldOpen) {
-        toggleBtn.classList.remove('bg-slate-100', 'text-slate-600');
-        toggleBtn.classList.add('bg-asnc-green', 'text-white');
-        if (searchInput) {
-          setTimeout(() => searchInput.focus(), 60);
-        }
-      } else {
-        toggleBtn.classList.remove('bg-asnc-green', 'text-white');
-        toggleBtn.classList.add('bg-slate-100', 'text-slate-600');
-        if (state.searchQuery) {
-          clearSearch();
-        }
-      }
-    }
-
-    function clearSearch() {
-      state.searchQuery = '';
-      const searchInput = document.getElementById('search-input');
-      const clearBtn = document.getElementById('clear-search-btn');
-      if (searchInput) searchInput.value = '';
-      if (clearBtn) clearBtn.classList.add('hidden');
-      renderResources();
-    }
-
-    function resetFilters() {
-      clearSearch();
-      state.activeTag = 'Todas';
-      renderCategoryProgress();
-      renderTagFilters();
-      renderResources();
-    }
-
-    /**
-     * Barra de progreso de secciones vistas y pendientes (solo en categorías profesionales)
+     * Barra de progreso de recursos vistos y pendientes (solo en categorías profesionales)
      */
     function renderCategoryProgress() {
       const card = document.getElementById('category-progress-card');
@@ -1618,15 +1471,14 @@
       }
 
       const blockItems = state.resources.filter(r => r.activo && r.bloque === state.activeBlock);
-      const uniqueTags = [...new Set(blockItems.map(r => r.etiqueta).filter(Boolean))];
 
-      if (uniqueTags.length === 0) {
+      if (blockItems.length === 0) {
         card.classList.add('hidden');
         return;
       }
 
-      const viewedCount = uniqueTags.filter(tag => isTagViewed(state.activeBlock, tag)).length;
-      const totalCount = uniqueTags.length;
+      const viewedCount = blockItems.filter(r => state.viewedResources.includes(getResourceTrackKey(r))).length;
+      const totalCount = blockItems.length;
       const pendingCount = Math.max(0, totalCount - viewedCount);
       const pct = Math.round((viewedCount / totalCount) * 100);
 
@@ -1637,18 +1489,43 @@
       const roleLabel = state.activeBlock === 'TCAE' ? 'TCAEs' : state.activeBlock;
       titleEl.textContent = pendingCount === 0
         ? `¡Todo visto en ${roleLabel}!`
-        : `Secciones de ${roleLabel}`;
+        : `Progreso en ${roleLabel}`;
 
       if (pendingCount === 0) {
-        summaryEl.textContent = `${viewedCount}/${totalCount} vistas · ¡Completado!`;
+        summaryEl.textContent = `${viewedCount}/${totalCount} recursos · ¡Completado!`;
       } else {
-        const vistasTxt = viewedCount === 1 ? '1 vista' : `${viewedCount} vistas`;
+        const vistosTxt = viewedCount === 1 ? '1 recurso visto' : `${viewedCount} recursos vistos`;
         const pendTxt = pendingCount === 1 ? '1 pendiente' : `${pendingCount} pendientes`;
-        summaryEl.textContent = `${vistasTxt} · ${pendTxt}`;
+        summaryEl.textContent = `${vistosTxt} · ${pendTxt}`;
       }
 
       barEl.style.width = `${pct}%`;
       card.classList.remove('hidden');
+    }
+
+    /**
+     * Ordena las etiquetas de un bloque usando primero "orden_etiquetas" (pestaña Configuracion)
+     * y, en su defecto, respetando la columna Orden de los recursos en Contenidos.
+     */
+    function getOrderedTagsForBlock(blockItems) {
+      const sortedItems = [...blockItems].sort((a, b) => (a.orden || 999) - (b.orden || 999));
+      const uniqueTags = [...new Set(sortedItems.map(r => r.etiqueta).filter(Boolean))];
+
+      if (!Array.isArray(state.tagOrder) || state.tagOrder.length === 0) {
+        return uniqueTags;
+      }
+
+      const normalize = (s) => String(s || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+      const normalizedPriority = state.tagOrder.map(normalize);
+
+      return uniqueTags.sort((a, b) => {
+        const idxA = normalizedPriority.indexOf(normalize(a));
+        const idxB = normalizedPriority.indexOf(normalize(b));
+        const posA = idxA === -1 ? 9999 : idxA;
+        const posB = idxB === -1 ? 9999 : idxB;
+        if (posA !== posB) return posA - posB;
+        return 0;
+      });
     }
 
     /**
@@ -1657,7 +1534,7 @@
     function renderTagFilters() {
       const container = document.getElementById('tag-filters');
       const blockItems = state.resources.filter(r => r.activo && r.bloque === state.activeBlock);
-      const uniqueTags = [...new Set(blockItems.map(r => r.etiqueta).filter(Boolean))];
+      const uniqueTags = getOrderedTagsForBlock(blockItems);
       const tags = ['Todas', ...uniqueTags];
       const showTicks = state.activeBlock !== 'Bienvenida';
 
@@ -2583,6 +2460,15 @@
             bannerEl.classList.add('hidden');
           }
         }
+
+        // Orden personalizado opcional de etiquetas (ej. "Rutinas, Gestión de RRHH, Aparataje")
+        if (Object.prototype.hasOwnProperty.call(configMap, 'orden_etiquetas')) {
+          const rawOrder = configMap['orden_etiquetas'];
+          state.tagOrder = rawOrder
+            ? rawOrder.split(/[,;]/).map(s => s.trim()).filter(Boolean)
+            : [];
+          persistTagOrder();
+        }
       } catch (err) {
         console.warn('No se pudo leer la pestaña Configuracion:', err);
       }
@@ -2904,7 +2790,7 @@ self.addEventListener('fetch', (event) => {
         {
           target: '#category-progress-card',
           fallbackTarget: '#tag-filters',
-          tapLabel: 'Progreso y tick verde (✓) en secciones vistas',
+          tapLabel: 'Progreso de recursos vistos y pendientes',
           beforeShow: () => {
             if (state.searchQuery) clearSearch();
             if (state.activeBlock !== profile || state.activeTag !== 'Todas') {
@@ -2916,8 +2802,8 @@ self.addEventListener('fetch', (event) => {
               renderResources();
             }
           },
-          title: 'Control de secciones vistas',
-          description: `Dentro de ${roleLabel}, cada etiqueta que consultes se marcará automáticamente con un pequeño tick verde (✓) y esta barra te mostrará cuántas secciones llevas vistas y cuántas quedan pendientes.`,
+          title: 'Control de recursos vistos',
+          description: `Dentro de ${roleLabel}, esta barra cuenta automáticamente cuántos recursos has abierto y cuántos te quedan pendientes. Además, las etiquetas que consultes se marcan con un tick verde (✓).`,
           tip: 'Tu progreso se guarda en el móvil y solo aparece en tu categoría profesional (no en General / Bienvenida).',
           icon: `<svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>`
         },
