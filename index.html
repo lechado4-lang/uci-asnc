@@ -482,7 +482,7 @@
           <p class="text-[11px] text-slate-400 mt-1">Si tarda, pulsa "Nueva pestaña" arriba a la derecha</p>
         </div>
 
-        <iframe id="viewer-iframe" src="about:blank" onload="hideViewerLoader()"
+        <iframe id="viewer-iframe" src="about:blank"
           class="w-full h-full border-0 bg-white relative z-20"
           allow="autoplay; fullscreen"></iframe>
       </div>
@@ -1424,149 +1424,231 @@
       initialPinchScale: 1
     };
 
-    function getResourceTrackKey(resource) {
-      return `${resource.bloque || ''}::${(resource.titulo || '').trim().toLowerCase()}`;
+    /**
+     * Inicialización segura al cargar el DOM
+     */
+    document.addEventListener('DOMContentLoaded', () => {
+      try {
+        // Inyectar logotipos corporativos SVG ASNC
+        const welcomeLogo = document.getElementById('welcome-logo-container');
+        const headerLogo = document.getElementById('header-logo-container');
+        const svgLogo = createAsncLogoSVG();
+        if (welcomeLogo) welcomeLogo.innerHTML = svgLogo;
+        if (headerLogo) headerLogo.innerHTML = svgLogo;
+
+        // Conectar evento load del visor aquí (evita ReferenceError durante el parseo de about:blank)
+        const viewerIframe = document.getElementById('viewer-iframe');
+        if (viewerIframe) {
+          viewerIframe.addEventListener('load', () => {
+            if (viewerIframe.getAttribute('src') !== 'about:blank') {
+              hideViewerLoader();
+            }
+          });
+        }
+
+        // Configurar valores iniciales del panel de administración
+        const sheetsInput = document.getElementById('sheets-csv-input');
+        if (sheetsInput) sheetsInput.value = state.sheetsUrl;
+        const passInput = document.getElementById('admin-pass-input');
+        if (passInput) passInput.value = state.unitPassword;
+
+        // Mostrar botón de administración solo si se entra con ?admin=1
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('admin') === '1') {
+          const gearBtn = document.getElementById('admin-gear-btn');
+          if (gearBtn) gearBtn.classList.remove('hidden');
+        }
+
+        // Estado del banner de bienvenida
+        if (state.noticeDismissed) {
+          const banner = document.getElementById('notice-banner');
+          if (banner) banner.classList.add('hidden');
+        }
+
+        // Eventos del buscador instantáneo
+        const searchInput = document.getElementById('search-input');
+        if (searchInput) {
+          searchInput.addEventListener('input', (e) => {
+            state.searchQuery = e.target.value.trim();
+            const clearBtn = document.getElementById('clear-search-btn');
+            if (clearBtn) clearBtn.classList.toggle('hidden', !state.searchQuery);
+            renderResources();
+          });
+          searchInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Escape') {
+              toggleSearchBar(false);
+            }
+          });
+        }
+
+        initMapInteractions();
+        initInstallPrompt();
+        registerPwaServiceWorker();
+        updateSettingsStatusUI();
+
+        if (state.profile) {
+          showMainApp();
+        } else {
+          document.getElementById('profile-screen').classList.remove('hidden');
+          document.getElementById('main-app').classList.add('hidden');
+        }
+
+        // Sincronizar catálogo y configuración en vivo desde Google Sheets
+        syncLiveGoogleSheets(true);
+      } catch (err) {
+        console.error('Error al inicializar la aplicación UCI ASNC:', err);
+      }
+    });
+
+    /**
+     * Gestión de perfil profesional y navegación entre bloques
+     */
+    function selectProfile(profile) {
+      state.profile = profile;
+      localStorage.setItem('uci_asnc_profile', profile);
+      state.activeBlock = 'Bienvenida';
+      state.activeTag = 'Todas';
+      showMainApp();
     }
 
-    function isTagViewed(bloque, tag) {
-      if (!bloque || bloque === 'Bienvenida' || !tag || tag === 'Todas') return false;
-      const list = state.viewedTags[bloque];
+    function openProfileSwitcher() {
+      document.getElementById('main-app').classList.add('hidden');
+      document.getElementById('profile-screen').classList.remove('hidden');
+    }
+
+    function showMainApp() {
+      document.getElementById('profile-screen').classList.add('hidden');
+      document.getElementById('main-app').classList.remove('hidden');
+      updateBlockTabsUI();
+      renderCategoryProgress();
+      renderTagFilters();
+      renderResources();
+      maybeAutoStartTour();
+    }
+
+    function switchBlock(block) {
+      state.activeBlock = block;
+      state.activeTag = 'Todas';
+      updateBlockTabsUI();
+      renderCategoryProgress();
+      renderTagFilters();
+      renderResources();
+    }
+
+    function updateBlockTabsUI() {
+      const roleLabel = state.profile === 'TCAE' ? 'TCAEs' : 'Enfermería';
+      const headerProfile = document.getElementById('header-profile-label');
+      const tabPerfilText = document.getElementById('tab-perfil-text');
+      if (headerProfile) headerProfile.textContent = roleLabel;
+      if (tabPerfilText) tabPerfilText.textContent = roleLabel;
+
+      const tabBienvenida = document.getElementById('tab-bienvenida');
+      const tabPerfil = document.getElementById('tab-perfil');
+      const activeClasses = 'py-3 px-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1.5 bg-asnc-green text-white shadow-sm';
+      const inactiveClasses = 'py-3 px-2.5 rounded-xl text-xs sm:text-sm font-bold transition-all flex items-center justify-center gap-1.5 text-slate-500 hover:bg-asnc-bg hover:text-asnc-ink';
+
+      if (tabBienvenida && tabPerfil) {
+        if (state.activeBlock === 'Bienvenida') {
+          tabBienvenida.className = activeClasses;
+          tabPerfil.className = inactiveClasses;
+        } else {
+          tabBienvenida.className = inactiveClasses;
+          tabPerfil.className = activeClasses;
+        }
+      }
+    }
+
+    /**
+     * Despliegue y limpieza de la barra de búsqueda oculta
+     */
+    function toggleSearchBar(forceState) {
+      const container = document.getElementById('search-bar-container');
+      const btn = document.getElementById('search-toggle-btn');
+      const input = document.getElementById('search-input');
+      if (!container || !btn) return;
+
+      const shouldOpen = typeof forceState === 'boolean'
+        ? forceState
+        : container.classList.contains('hidden');
+
+      if (shouldOpen) {
+        container.classList.remove('hidden');
+        btn.setAttribute('aria-expanded', 'true');
+        btn.classList.remove('bg-slate-100', 'text-slate-600');
+        btn.classList.add('bg-asnc-green', 'text-white');
+        if (input) setTimeout(() => input.focus(), 60);
+      } else {
+        container.classList.add('hidden');
+        btn.setAttribute('aria-expanded', 'false');
+        btn.classList.add('bg-slate-100', 'text-slate-600');
+        btn.classList.remove('bg-asnc-green', 'text-white');
+        if (state.searchQuery) clearSearch();
+      }
+    }
+
+    function clearSearch() {
+      state.searchQuery = '';
+      const input = document.getElementById('search-input');
+      const clearBtn = document.getElementById('clear-search-btn');
+      if (input) input.value = '';
+      if (clearBtn) clearBtn.classList.add('hidden');
+      renderResources();
+    }
+
+    function resetFilters() {
+      clearSearch();
+      state.activeTag = 'Todas';
+      renderCategoryProgress();
+      renderTagFilters();
+      renderResources();
+    }
+
+    /**
+     * Seguimiento de recursos y etiquetas visualizadas (solo categorías profesionales)
+     */
+    function getResourceTrackKey(resource) {
+      if (!resource) return '';
+      if (resource.tipo === 'Planillas') {
+        return `planillas::${resource.bloque || 'general'}`;
+      }
+      return resource.id || `${resource.bloque}::${resource.titulo}`;
+    }
+
+    function isProfessionalBlock(block) {
+      return block === 'Enfermería' || block === 'TCAE';
+    }
+
+    function isTagViewed(block, tag) {
+      if (!isProfessionalBlock(block) || !tag || tag === 'Todas') return false;
+      const list = state.viewedTags[block];
       return Array.isArray(list) && list.includes(tag);
     }
 
-    function markTagAsViewed(bloque, tag) {
-      if (!bloque || bloque === 'Bienvenida' || !tag || tag === 'Todas') return;
-      if (!Array.isArray(state.viewedTags[bloque])) {
-        state.viewedTags[bloque] = [];
+    function markTagAsViewed(block, tag) {
+      if (!isProfessionalBlock(block) || !tag || tag === 'Todas') return;
+      if (!Array.isArray(state.viewedTags[block])) {
+        state.viewedTags[block] = [];
       }
-      if (!state.viewedTags[bloque].includes(tag)) {
-        state.viewedTags[bloque].push(tag);
+      if (!state.viewedTags[block].includes(tag)) {
+        state.viewedTags[block].push(tag);
         persistViewedTags();
       }
     }
 
-    function markResourceAsViewed(resource) {
-      if (!resource || resource.bloque === 'Bienvenida') return;
+    function isResourceViewed(resource) {
       const key = getResourceTrackKey(resource);
-      if (!state.viewedResources.includes(key)) {
+      return key ? state.viewedResources.includes(key) : false;
+    }
+
+    function markResourceAsViewed(resource) {
+      if (!resource || !isProfessionalBlock(resource.bloque)) return;
+      const key = getResourceTrackKey(resource);
+      if (key && !state.viewedResources.includes(key)) {
         state.viewedResources.push(key);
         persistViewedResources();
       }
       if (resource.etiqueta) {
         markTagAsViewed(resource.bloque, resource.etiqueta);
-      }
-    }
-
-    /**
-     * Barra de progreso de recursos vistos y pendientes (solo en categorías profesionales)
-     */
-    function renderCategoryProgress() {
-      const card = document.getElementById('category-progress-card');
-      if (!card) return;
-
-      // No mostrar nunca en el bloque General / Bienvenida
-      if (state.activeBlock === 'Bienvenida') {
-        card.classList.add('hidden');
-        return;
-      }
-
-      const blockItems = state.resources.filter(r => r.activo && r.bloque === state.activeBlock);
-
-      if (blockItems.length === 0) {
-        card.classList.add('hidden');
-        return;
-      }
-
-      const viewedCount = blockItems.filter(r => state.viewedResources.includes(getResourceTrackKey(r))).length;
-      const totalCount = blockItems.length;
-      const pendingCount = Math.max(0, totalCount - viewedCount);
-      const pct = Math.round((viewedCount / totalCount) * 100);
-
-      const titleEl = document.getElementById('category-progress-title');
-      const summaryEl = document.getElementById('category-progress-summary');
-      const barEl = document.getElementById('category-progress-bar');
-
-      const roleLabel = state.activeBlock === 'TCAE' ? 'TCAEs' : state.activeBlock;
-      titleEl.textContent = pendingCount === 0
-        ? `¡Todo visto en ${roleLabel}!`
-        : `Progreso en ${roleLabel}`;
-
-      if (pendingCount === 0) {
-        summaryEl.textContent = `${viewedCount}/${totalCount} recursos · ¡Completado!`;
-      } else {
-        const vistosTxt = viewedCount === 1 ? '1 recurso visto' : `${viewedCount} recursos vistos`;
-        const pendTxt = pendingCount === 1 ? '1 pendiente' : `${pendingCount} pendientes`;
-        summaryEl.textContent = `${vistosTxt} · ${pendTxt}`;
-      }
-
-      barEl.style.width = `${pct}%`;
-      card.classList.remove('hidden');
-    }
-
-    /**
-     * Ordena las etiquetas de un bloque usando primero "orden_etiquetas" (pestaña Configuracion)
-     * y, en su defecto, respetando la columna Orden de los recursos en Contenidos.
-     */
-    function getOrderedTagsForBlock(blockItems) {
-      const sortedItems = [...blockItems].sort((a, b) => (a.orden || 999) - (b.orden || 999));
-      const uniqueTags = [...new Set(sortedItems.map(r => r.etiqueta).filter(Boolean))];
-
-      if (!Array.isArray(state.tagOrder) || state.tagOrder.length === 0) {
-        return uniqueTags;
-      }
-
-      const normalize = (s) => String(s || '').trim().toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
-      const normalizedPriority = state.tagOrder.map(normalize);
-
-      return uniqueTags.sort((a, b) => {
-        const idxA = normalizedPriority.indexOf(normalize(a));
-        const idxB = normalizedPriority.indexOf(normalize(b));
-        const posA = idxA === -1 ? 9999 : idxA;
-        const posB = idxB === -1 ? 9999 : idxB;
-        if (posA !== posB) return posA - posB;
-        return 0;
-      });
-    }
-
-    /**
-     * Etiquetas filtrables por bloque (con tick verde en categorías profesionales ya visualizadas)
-     */
-    function renderTagFilters() {
-      const container = document.getElementById('tag-filters');
-      const blockItems = state.resources.filter(r => r.activo && r.bloque === state.activeBlock);
-      const uniqueTags = getOrderedTagsForBlock(blockItems);
-      const tags = ['Todas', ...uniqueTags];
-      const showTicks = state.activeBlock !== 'Bienvenida';
-
-      container.innerHTML = tags.map(tag => {
-        const isActive = state.activeTag === tag;
-        const viewed = showTicks && isTagViewed(state.activeBlock, tag);
-        const tickHtml = viewed
-          ? `<span class="inline-flex items-center justify-center w-4 h-4 rounded-full ${isActive ? 'bg-asnc-green text-white' : 'bg-asnc-soft text-asnc-green'} shrink-0" title="Sección vista">
-               <svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" stroke-width="3.2" viewBox="0 0 24 24">
-                 <path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" />
-               </svg>
-             </span>`
-          : '';
-
-        return `
-          <button onclick="selectTag('${escapeJsAttr(tag)}')"
-            class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all active:scale-95 ${
-              isActive
-                ? 'bg-asnc-ink text-white shadow-sm'
-                : 'bg-white text-slate-600 border border-slate-200/80 hover:border-asnc-green hover:text-asnc-green'
-            }">
-            <span>${escapeHtml(tag)}</span>
-            ${tickHtml}
-          </button>
-        `;
-      }).join('');
-    }
-
-    function selectTag(tag) {
-      state.activeTag = tag;
-      if (state.activeBlock !== 'Bienvenida' && tag !== 'Todas') {
-        markTagAsViewed(state.activeBlock, tag);
       }
       renderCategoryProgress();
       renderTagFilters();
@@ -1574,394 +1656,556 @@
     }
 
     /**
-     * Renderizado de tarjetas de recursos
+     * Barra de progreso de recursos visualizados (solo en Enfermería / TCAE)
      */
-    function renderResources() {
-      const list = document.getElementById('resources-list');
-      const emptyState = document.getElementById('empty-state');
-      const heading = document.getElementById('section-heading');
-      const countEl = document.getElementById('results-count');
+    function renderCategoryProgress() {
+      const card = document.getElementById('category-progress-card');
+      const titleEl = document.getElementById('category-progress-title');
+      const summaryEl = document.getElementById('category-progress-summary');
+      const barEl = document.getElementById('category-progress-bar');
+      if (!card || !titleEl || !summaryEl || !barEl) return;
 
-      const query = state.searchQuery.toLowerCase();
-      let filtered = state.resources.filter(r => r.activo);
-
-      if (query) {
-        // Búsqueda global dentro de Bienvenida + perfil activo
-        filtered = filtered.filter(r =>
-          (r.bloque === 'Bienvenida' || r.bloque === state.profile) &&
-          (
-            (r.titulo || '').toLowerCase().includes(query) ||
-            (r.descripcion || '').toLowerCase().includes(query) ||
-            (r.etiqueta || '').toLowerCase().includes(query)
-          )
-        );
-        heading.textContent = `Resultados para "${state.searchQuery}"`;
-      } else {
-        filtered = filtered.filter(r => r.bloque === state.activeBlock);
-        if (state.activeTag !== 'Todas') {
-          filtered = filtered.filter(r => r.etiqueta === state.activeTag);
-        }
-        heading.textContent = state.activeBlock === 'Bienvenida'
-          ? 'Información general de la unidad'
-          : `Recursos específicos · ${state.profile === 'TCAE' ? 'TCAEs' : 'Enfermería'}`;
-      }
-
-      filtered.sort((a, b) => (a.orden || 999) - (b.orden || 999));
-      countEl.textContent = `${filtered.length} ${filtered.length === 1 ? 'recurso' : 'recursos'}`;
-
-      if (filtered.length === 0) {
-        list.innerHTML = '';
-        emptyState.classList.remove('hidden');
+      if (!isProfessionalBlock(state.activeBlock)) {
+        card.classList.add('hidden');
         return;
       }
 
-      emptyState.classList.add('hidden');
-      list.innerHTML = filtered.map(r => {
-        const meta = getResourceTypeMeta(r.tipo);
-        const isViewedRes = r.bloque !== 'Bienvenida' && state.viewedResources.includes(getResourceTrackKey(r));
-        const viewedBadge = isViewedRes
-          ? `<span class="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-md bg-asnc-soft text-asnc-green text-[10px] font-bold" title="Recurso consultado">
-               <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24">
+      const blockResources = state.resources.filter(r => r.activo !== false && r.bloque === state.activeBlock);
+      const total = blockResources.length;
+      if (total === 0) {
+        card.classList.add('hidden');
+        return;
+      }
+
+      const viewedCount = blockResources.filter(r => isResourceViewed(r)).length;
+      const pendingCount = Math.max(0, total - viewedCount);
+      const pct = Math.round((viewedCount / total) * 100);
+      const roleName = state.activeBlock === 'TCAE' ? 'TCAEs' : state.activeBlock;
+
+      card.classList.remove('hidden');
+      titleEl.textContent = `Progreso ${roleName}`;
+      if (pendingCount === 0) {
+        summaryEl.textContent = `${viewedCount}/${total} recursos · ¡Completado!`;
+      } else {
+        const vistosTxt = viewedCount === 1 ? 'recurso visto' : 'recursos vistos';
+        const pendTxt = pendingCount === 1 ? 'pendiente' : 'pendientes';
+        summaryEl.textContent = `${viewedCount} ${vistosTxt} · ${pendingCount} ${pendTxt}`;
+      }
+      barEl.style.width = `${pct}%`;
+    }
+
+    /**
+     * Ordena etiquetas según orden explícito en Configuracion (orden_etiquetas)
+     * o automáticamente según el menor número de columna Orden en Contenidos.
+     */
+    function getOrderedTagsForBlock(block) {
+      const blockResources = state.resources
+        .filter(r => r.activo !== false && r.bloque === block && r.etiqueta)
+        .sort((a, b) => (a.orden || 999) - (b.orden || 999));
+
+      const tagMinOrder = new Map();
+      blockResources.forEach((res, idx) => {
+        const tag = String(res.etiqueta).trim();
+        if (!tag) return;
+        const orderVal = Number.isFinite(Number(res.orden)) ? Number(res.orden) : (idx + 1);
+        if (!tagMinOrder.has(tag) || orderVal < tagMinOrder.get(tag)) {
+          tagMinOrder.set(tag, orderVal);
+        }
+      });
+
+      const uniqueTags = Array.from(tagMinOrder.keys());
+      const customOrder = Array.isArray(state.tagOrder)
+        ? state.tagOrder.map(t => t.toLowerCase())
+        : [];
+
+      uniqueTags.sort((a, b) => {
+        const idxA = customOrder.indexOf(a.toLowerCase());
+        const idxB = customOrder.indexOf(b.toLowerCase());
+        if (idxA !== -1 && idxB !== -1) return idxA - idxB;
+        if (idxA !== -1) return -1;
+        if (idxB !== -1) return 1;
+        const ordA = tagMinOrder.get(a) ?? 999;
+        const ordB = tagMinOrder.get(b) ?? 999;
+        if (ordA !== ordB) return ordA - ordB;
+        return a.localeCompare(b, 'es');
+      });
+
+      return uniqueTags;
+    }
+
+    /**
+     * Renderizado de botones de filtro por etiqueta (con tick verde en categorías profesionales)
+     */
+    function renderTagFilters() {
+      const container = document.getElementById('tag-filters');
+      if (!container) return;
+
+      const tags = getOrderedTagsForBlock(state.activeBlock);
+      const allTags = ['Todas', ...tags];
+
+      if (!allTags.includes(state.activeTag)) {
+        state.activeTag = 'Todas';
+      }
+
+      container.innerHTML = allTags.map(tag => {
+        const isActive = state.activeTag === tag;
+        const viewed = isTagViewed(state.activeBlock, tag);
+        const baseClasses = isActive
+          ? 'bg-asnc-green text-white border-asnc-green shadow-sm'
+          : 'bg-white text-slate-600 border-slate-200 hover:border-asnc-green/50 hover:text-asnc-green';
+
+        const tickHtml = viewed
+          ? `<span class="inline-flex items-center justify-center w-4 h-4 rounded-full ${isActive ? 'bg-white/20 text-white' : 'bg-asnc-soft text-asnc-green'} shrink-0" title="Sección consultada">
+               <svg class="w-2.5 h-2.5" fill="none" stroke="currentColor" stroke-width="3" viewBox="0 0 24 24">
                  <path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" />
                </svg>
-               Visto
              </span>`
-          : '';
-        const lockBadge = r.protegido
-          ? (state.sessionUnlocked
-              ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-50 text-emerald-700 text-[10px] font-bold">Desbloqueado</span>`
-              : `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 text-[10px] font-bold">Contraseña</span>`)
           : '';
 
         return `
-          <button data-resource-id="${escapeJsAttr(r.id)}" onclick="handleResourceClick('${escapeJsAttr(r.id)}')"
-            class="w-full text-left p-4 rounded-2xl bg-white border border-slate-200/80 hover:border-asnc-green active:scale-[0.99] transition-all shadow-card flex items-start gap-3.5 group focus:outline-none focus:ring-2 focus:ring-asnc-green/30">
-            <div class="w-11 h-11 rounded-xl ${meta.bgClass} ${meta.textClass} flex items-center justify-center shrink-0 mt-0.5">
-              ${meta.icon}
-            </div>
-            <div class="flex-1 min-w-0">
-              <div class="flex flex-wrap items-center gap-1.5 mb-1">
-                <span class="px-2 py-0.5 rounded-md bg-asnc-bg text-slate-600 text-[10px] font-bold">
-                  ${escapeHtml(r.etiqueta)}
-                </span>
-                <span class="px-2 py-0.5 rounded-md ${meta.badgeClass} text-[10px] font-bold">
-                  ${escapeHtml(meta.label)}
-                </span>
-                ${lockBadge}
-                ${viewedBadge}
-              </div>
-              <h3 class="text-sm font-bold text-asnc-ink group-hover:text-asnc-green transition-colors leading-snug">
-                ${escapeHtml(r.titulo)}
-              </h3>
-              ${r.descripcion ? `<p class="text-xs text-slate-500 mt-1 leading-relaxed line-clamp-2">${escapeHtml(r.descripcion)}</p>` : ''}
-            </div>
-            <svg class="w-5 h-5 text-slate-300 group-hover:text-asnc-green transition-colors shrink-0 self-center" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" d="M9 5l7 7-7 7" />
-            </svg>
+          <button type="button" onclick="selectTagFilter('${escapeJs(tag)}')"
+            class="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full border text-xs font-bold whitespace-nowrap transition-all active:scale-95 ${baseClasses}">
+            <span>${escapeHtml(tag)}</span>
+            ${tickHtml}
           </button>
         `;
       }).join('');
     }
 
+    function selectTagFilter(tag) {
+      state.activeTag = tag;
+      if (isProfessionalBlock(state.activeBlock) && tag !== 'Todas') {
+        markTagAsViewed(state.activeBlock, tag);
+      }
+      renderTagFilters();
+      renderResources();
+    }
+
+    /**
+     * Renderizado principal de tarjetas de recursos
+     */
+    function renderResources() {
+      const listEl = document.getElementById('resources-list');
+      const emptyEl = document.getElementById('empty-state');
+      const countEl = document.getElementById('results-count');
+      const headingEl = document.getElementById('section-heading');
+      if (!listEl || !emptyEl || !countEl || !headingEl) return;
+
+      const query = state.searchQuery.toLowerCase();
+      let filtered = [];
+
+      if (query) {
+        headingEl.textContent = `Resultados para "${state.searchQuery}"`;
+        filtered = state.resources.filter(r => {
+          if (r.activo === false) return false;
+          const visibleForProfile = r.bloque === 'Bienvenida' || r.bloque === state.profile;
+          if (!visibleForProfile) return false;
+          const haystack = `${r.titulo} ${r.descripcion || ''} ${r.etiqueta || ''} ${r.bloque || ''}`.toLowerCase();
+          return haystack.includes(query);
+        });
+      } else {
+        const blockName = state.activeBlock === 'Bienvenida'
+          ? 'General / Bienvenida'
+          : (state.activeBlock === 'TCAE' ? 'TCAEs' : state.activeBlock);
+        headingEl.textContent = state.activeTag === 'Todas'
+          ? `Recursos · ${blockName}`
+          : `${blockName} · ${state.activeTag}`;
+
+        filtered = state.resources.filter(r => {
+          if (r.activo === false) return false;
+          if (r.bloque !== state.activeBlock) return false;
+          if (state.activeTag !== 'Todas' && r.etiqueta !== state.activeTag) return false;
+          return true;
+        });
+      }
+
+      filtered.sort((a, b) => (a.orden || 999) - (b.orden || 999));
+
+      countEl.textContent = `${filtered.length} ${filtered.length === 1 ? 'recurso' : 'recursos'}`;
+
+      if (filtered.length === 0) {
+        listEl.innerHTML = '';
+        emptyEl.classList.remove('hidden');
+        return;
+      }
+
+      emptyEl.classList.add('hidden');
+      listEl.innerHTML = filtered.map(res => createResourceCardHtml(res)).join('');
+    }
+
     function getResourceTypeMeta(tipo) {
-      const t = (tipo || 'Drive').toLowerCase();
-      if (t.includes('planilla')) {
+      const normalized = String(tipo || 'Drive').toLowerCase();
+      if (normalized.includes('planilla')) {
         return {
           label: 'Planillas',
-          bgClass: 'bg-amber-50',
-          textClass: 'text-amber-600',
-          badgeClass: 'bg-amber-50 text-amber-700',
+          bg: 'bg-amber-50 text-amber-700',
+          iconBg: 'bg-amber-50 text-amber-600',
           icon: `<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0v-7.5A2.25 2.25 0 015.25 9h13.5A2.25 2.25 0 0121 11.25v7.5" /></svg>`
         };
       }
-      if (t.includes('plano') || t.includes('mapa') || t.includes('imagen')) {
+      if (normalized.includes('plano') || normalized.includes('mapa')) {
         return {
-          label: 'Plano · Zoom',
-          bgClass: 'bg-emerald-50',
-          textClass: 'text-asnc-green',
-          badgeClass: 'bg-asnc-soft text-asnc-dark',
+          label: 'Plano Zoom',
+          bg: 'bg-emerald-50 text-emerald-700',
+          iconBg: 'bg-asnc-soft text-asnc-green',
           icon: `<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 6.75V15m6-6v8.25m.503 3.498l4.875-2.437c.381-.19.622-.58.622-1.006V4.82c0-.836-.88-1.38-1.628-1.006l-3.869 1.934c-.317.159-.69.159-1.006 0L9.503 3.252a1.125 1.125 0 00-1.006 0L3.622 5.689C3.24 5.88 3 6.27 3 6.695V19.18c0 .836.88 1.38 1.628 1.006l3.869-1.934c.317-.159.69-.159 1.006 0l4.994 2.497c.317.158.69.158 1.006 0z" /></svg>`
         };
       }
-      if (t.includes('video') || t.includes('vídeo')) {
+      if (normalized.includes('vídeo') || normalized.includes('video')) {
         return {
-          label: 'Videotutorial',
-          bgClass: 'bg-rose-50',
-          textClass: 'text-rose-600',
-          badgeClass: 'bg-rose-50 text-rose-700',
-          icon: `<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M5.25 5.653c0-.856.917-1.398 1.667-.986l11.54 6.348a1.125 1.125 0 010 1.971l-11.54 6.347a1.125 1.125 0 01-1.667-.985V5.653z" /></svg>`
+          label: 'Vídeo',
+          bg: 'bg-rose-50 text-rose-700',
+          iconBg: 'bg-rose-50 text-rose-600',
+          icon: `<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /><path stroke-linecap="round" stroke-linejoin="round" d="M15.91 11.672a.375.375 0 010 .656l-5.603 3.113a.375.375 0 01-.557-.328V8.887c0-.286.307-.466.557-.327l5.603 3.112z" /></svg>`
+        };
+      }
+      if (normalized.includes('enlace') || normalized.includes('web')) {
+        return {
+          label: 'Enlace',
+          bg: 'bg-sky-50 text-sky-700',
+          iconBg: 'bg-sky-50 text-sky-600',
+          icon: `<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M13.19 8.688a4.5 4.5 0 011.242 7.244l-4.5 4.5a4.5 4.5 0 01-6.364-6.364l1.757-1.757m13.35-.622l1.757-1.757a4.5 4.5 0 00-6.364-6.364l-4.5 4.5a4.5 4.5 0 001.242 7.244" /></svg>`
         };
       }
       return {
-        label: 'PDF · Drive',
-        bgClass: 'bg-asnc-soft',
-        textClass: 'text-asnc-green',
-        badgeClass: 'bg-asnc-soft text-asnc-dark',
+        label: normalized === 'pdf' ? 'PDF' : 'Drive',
+        bg: 'bg-asnc-soft text-asnc-dark',
+        iconBg: 'bg-asnc-soft text-asnc-green',
         icon: `<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m2.25 0H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" /></svg>`
       };
     }
 
+    function createResourceCardHtml(res) {
+      const meta = getResourceTypeMeta(res.tipo);
+      const isPlanilla = res.tipo === 'Planillas';
+      const viewed = isProfessionalBlock(res.bloque) && isResourceViewed(res);
+
+      const lockBadge = res.protegido
+        ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-50 text-amber-700 text-[10px] font-bold">
+             <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24">
+               <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
+             </svg>
+             ${state.sessionUnlocked ? 'Desbloqueado' : 'Protegido'}
+           </span>`
+        : '';
+
+      const viewedBadge = viewed
+        ? `<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-asnc-soft text-asnc-green text-[10px] font-bold">
+             <svg class="w-3 h-3" fill="none" stroke="currentColor" stroke-width="2.8" viewBox="0 0 24 24">
+               <path stroke-linecap="round" stroke-linejoin="round" d="M4.5 12.75l6 6 9-13.5" />
+             </svg>
+             Visto
+           </span>`
+        : '';
+
+      return `
+        <button type="button"
+          ${isPlanilla ? 'data-tour-planillas="true"' : ''}
+          onclick="openResource('${escapeJs(res.id)}')"
+          class="w-full text-left p-4 rounded-2xl bg-white border ${isPlanilla ? 'border-amber-200/90' : 'border-slate-200/80'} hover:border-asnc-green active:scale-[0.99] transition-all shadow-card flex items-start gap-3.5 group">
+          <div class="w-11 h-11 rounded-2xl ${meta.iconBg} flex items-center justify-center shrink-0 group-hover:scale-105 transition-transform">
+            ${meta.icon}
+          </div>
+          <div class="flex-1 min-w-0">
+            <div class="flex flex-wrap items-center gap-1.5 mb-1">
+              <span class="px-2 py-0.5 rounded-md text-[10px] font-extrabold uppercase tracking-wide ${meta.bg}">
+                ${escapeHtml(meta.label)}
+              </span>
+              ${res.etiqueta ? `<span class="px-2 py-0.5 rounded-md bg-slate-100 text-slate-500 text-[10px] font-semibold">${escapeHtml(res.etiqueta)}</span>` : ''}
+              ${lockBadge}
+              ${viewedBadge}
+            </div>
+            <h3 class="text-sm font-bold text-asnc-ink group-hover:text-asnc-green transition-colors leading-snug">
+              ${escapeHtml(res.titulo)}
+            </h3>
+            ${res.descripcion ? `<p class="text-xs text-slate-500 mt-1 leading-relaxed line-clamp-2">${escapeHtml(res.descripcion)}</p>` : ''}
+          </div>
+          <svg class="w-4 h-4 text-slate-300 group-hover:text-asnc-green transition-colors shrink-0 mt-1" fill="none" stroke="currentColor" stroke-width="2.5" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M8.25 4.5l7.5 7.5-7.5 7.5" />
+          </svg>
+        </button>
+      `;
+    }
+
     /**
-     * Apertura de recursos + control de contraseña
+     * Apertura de recursos (control de contraseña, plano, planillas y visor integrado)
      */
-    function handleResourceClick(id) {
+    function openResource(id) {
       const resource = state.resources.find(r => r.id === id);
       if (!resource) return;
 
       if (resource.protegido && !state.sessionUnlocked) {
+        state.pendingResource = resource;
         openPasswordModal(resource);
         return;
       }
 
-      openResourceViewer(resource);
+      launchResourceViewer(resource);
     }
 
+    function launchResourceViewer(resource) {
+      markResourceAsViewed(resource);
+
+      if (resource.tipo === 'Plano') {
+        openMapModal(resource);
+        return;
+      }
+
+      if (resource.tipo === 'Planillas') {
+        openPlanillasViewer(resource);
+        return;
+      }
+
+      openDocumentViewer(resource);
+    }
+
+    /**
+     * Modal de contraseña de la unidad
+     */
     function openPasswordModal(resource) {
-      state.pendingResource = resource;
+      const modal = document.getElementById('password-modal');
       const input = document.getElementById('password-input');
-      input.value = '';
-      document.getElementById('password-error').classList.add('hidden');
-      document.getElementById('password-modal').classList.remove('hidden');
-      setTimeout(() => input.focus(), 80);
+      const errEl = document.getElementById('password-error');
+      const titleEl = document.getElementById('password-resource-title');
+
+      if (titleEl && resource) {
+        titleEl.textContent = `Introduce la contraseña de la unidad para acceder a "${resource.titulo}". Una vez desbloqueado, permanecerá abierto durante toda la sesión.`;
+      }
+      if (errEl) errEl.classList.add('hidden');
+      if (input) input.value = '';
+      if (modal) modal.classList.remove('hidden');
+      setTimeout(() => { if (input) input.focus(); }, 80);
     }
 
     function closePasswordModal() {
-      document.getElementById('password-modal').classList.add('hidden');
+      const modal = document.getElementById('password-modal');
+      if (modal) modal.classList.add('hidden');
       state.pendingResource = null;
     }
 
     function submitPassword(event) {
       event.preventDefault();
-      const entered = document.getElementById('password-input').value.trim();
-      const errorEl = document.getElementById('password-error');
+      const input = document.getElementById('password-input');
+      const errEl = document.getElementById('password-error');
+      const entered = (input ? input.value : '').trim();
 
-      if (entered.toLowerCase() === state.unitPassword.trim().toLowerCase()) {
+      if (entered.toLowerCase() === String(state.unitPassword || 'UCI2026').trim().toLowerCase()) {
         state.sessionUnlocked = true;
         sessionStorage.setItem('uci_asnc_unlocked', 'true');
         const target = state.pendingResource;
         closePasswordModal();
         renderResources();
-        showToast('Acceso desbloqueado');
-        if (target) openResourceViewer(target);
+        showToast('Acceso desbloqueado para esta sesión');
+        if (target) launchResourceViewer(target);
       } else {
-        errorEl.classList.remove('hidden');
-        document.getElementById('password-input').select();
+        if (errEl) errEl.classList.remove('hidden');
+        if (input) {
+          input.select();
+          input.focus();
+        }
       }
-    }
-
-    function openResourceViewer(resource) {
-      // Marcar recurso y su etiqueta como vistos si pertenece a una categoría profesional
-      if (resource && resource.bloque !== 'Bienvenida') {
-        markResourceAsViewed(resource);
-        renderCategoryProgress();
-        renderTagFilters();
-        renderResources();
-      }
-
-      const tipo = (resource.tipo || '').toLowerCase();
-
-      if (tipo.includes('plano') || tipo.includes('mapa')) {
-        openMapModal(resource.titulo, resource.url);
-        return;
-      }
-
-      if (tipo.includes('planilla') || resource.id.startsWith('res-planillas')) {
-        openPlanillasViewer(resource.bloque);
-        return;
-      }
-
-      openDriveOrWebViewer(resource.titulo, resource.url, isGoogleDriveUrl(resource.url) ? 'Google Drive' : 'Recurso Web');
     }
 
     /**
-     * Visor de Planillas UCI 2026 (muestra las del bloque seleccionado o las 4 si están en Bienvenida)
+     * Conversión segura de enlaces de Google Drive a formato incrustable /preview
      */
-    function openPlanillasViewer(bloqueFilter) {
-      let subset = activePlanillas;
-      if (bloqueFilter && bloqueFilter !== 'Bienvenida') {
-        const byBlock = activePlanillas.filter(p => p.bloque === bloqueFilter);
-        if (byBlock.length > 0) subset = byBlock;
+    function extractDriveFileId(url) {
+      if (!url) return null;
+      const match = String(url).match(/\/file\/d\/([a-zA-Z0-9_-]+)/) ||
+                    String(url).match(/[?&]id=([a-zA-Z0-9_-]+)/);
+      return match ? match[1] : null;
+    }
+
+    function getEmbedUrl(url) {
+      const driveId = extractDriveFileId(url);
+      if (driveId) {
+        return `https://drive.google.com/file/d/${driveId}/preview`;
       }
-      currentViewerPlanillas = subset;
-
-      const preferred = currentViewerPlanillas.find(p => p.profile === state.profile) || currentViewerPlanillas[0];
-      document.getElementById('planillas-selector-bar').classList.remove('hidden');
-      document.getElementById('viewer-modal').classList.remove('hidden');
-      if (preferred) selectPlanilla(preferred.id);
-    }
-
-    function selectPlanilla(planillaId) {
-      const planilla = currentViewerPlanillas.find(p => p.id === planillaId) || currentViewerPlanillas[0];
-      if (!planilla) return;
-
-      renderPlanillasTabs(planilla.id);
-      document.getElementById('viewer-type-badge').textContent = 'Planillas UCI 2026';
-      document.getElementById('viewer-title').textContent = planilla.title;
-      document.getElementById('viewer-external-btn').href = planilla.url;
-
-      const loader = document.getElementById('viewer-loader');
-      loader.classList.remove('hidden', 'opacity-0');
-      document.getElementById('viewer-iframe').src = planilla.url;
-    }
-
-    function renderPlanillasTabs(activeId) {
-      const container = document.getElementById('planillas-tabs');
-      container.className = currentViewerPlanillas.length <= 2
-        ? 'grid grid-cols-2 gap-1.5'
-        : 'grid grid-cols-2 sm:grid-cols-4 gap-1.5';
-      container.innerHTML = currentViewerPlanillas.map(p => {
-        const isActive = p.id === activeId;
-        return `
-          <button onclick="selectPlanilla('${escapeJsAttr(p.id)}')"
-            class="px-2.5 py-2 rounded-xl text-[11px] font-bold transition-all truncate ${
-              isActive
-                ? 'bg-asnc-green text-white shadow-sm'
-                : 'bg-white text-slate-600 border border-slate-200 hover:border-asnc-green hover:text-asnc-green'
-            }">
-            ${escapeHtml(p.shortLabel)}
-          </button>
-        `;
-      }).join('');
+      return url || 'about:blank';
     }
 
     /**
-     * Visor integrado a pantalla completa para Google Drive / enlaces web
+     * Visor integrado a pantalla completa (Drive, PDF, Vídeo, Web y Planillas)
      */
-    function openDriveOrWebViewer(title, url, badgeText) {
-      document.getElementById('planillas-selector-bar').classList.add('hidden');
-      document.getElementById('viewer-type-badge').textContent = badgeText || 'Documento';
-      document.getElementById('viewer-title').textContent = title || 'Documento';
-      document.getElementById('viewer-external-btn').href = url || '#';
-
+    function showViewerLoader() {
       const loader = document.getElementById('viewer-loader');
-      loader.classList.remove('hidden', 'opacity-0');
-      document.getElementById('viewer-modal').classList.remove('hidden');
-
-      const previewUrl = isGoogleDriveUrl(url) ? toDrivePreviewUrl(url) : (url || 'about:blank');
-      document.getElementById('viewer-iframe').src = previewUrl;
+      if (loader) {
+        loader.classList.remove('opacity-0', 'pointer-events-none');
+      }
     }
 
     function hideViewerLoader() {
       const loader = document.getElementById('viewer-loader');
-      if (!loader) return;
-      loader.classList.add('opacity-0');
-      setTimeout(() => loader.classList.add('hidden'), 250);
+      if (loader) {
+        loader.classList.add('opacity-0', 'pointer-events-none');
+      }
+    }
+
+    function openDocumentViewer(resource) {
+      const modal = document.getElementById('viewer-modal');
+      const iframe = document.getElementById('viewer-iframe');
+      const titleEl = document.getElementById('viewer-title');
+      const badgeEl = document.getElementById('viewer-type-badge');
+      const extBtn = document.getElementById('viewer-external-btn');
+      const planillasBar = document.getElementById('planillas-selector-bar');
+
+      if (planillasBar) planillasBar.classList.add('hidden');
+      if (titleEl) titleEl.textContent = resource.titulo || 'Documento';
+      if (badgeEl) badgeEl.textContent = resource.tipo || 'Google Drive';
+      if (extBtn) extBtn.href = resource.url || '#';
+
+      showViewerLoader();
+      if (iframe) iframe.src = getEmbedUrl(resource.url);
+      if (modal) modal.classList.remove('hidden');
+    }
+
+    function openPlanillasViewer(resource) {
+      const modal = document.getElementById('viewer-modal');
+      const planillasBar = document.getElementById('planillas-selector-bar');
+      const badgeEl = document.getElementById('viewer-type-badge');
+
+      const blockPlanillas = activePlanillas.filter(p => p.bloque === resource.bloque);
+      currentViewerPlanillas = blockPlanillas.length > 0 ? blockPlanillas : activePlanillas;
+
+      if (badgeEl) badgeEl.textContent = 'Planillas UCI 2026';
+      if (planillasBar) planillasBar.classList.remove('hidden');
+      if (modal) modal.classList.remove('hidden');
+
+      let defaultIndex = 0;
+      if (state.profile && currentViewerPlanillas.length > 1) {
+        const idx = currentViewerPlanillas.findIndex(p => p.profile === state.profile);
+        if (idx !== -1) defaultIndex = idx;
+      }
+
+      selectPlanillaTab(defaultIndex);
+    }
+
+    function selectPlanillaTab(index) {
+      const planilla = currentViewerPlanillas[index] || currentViewerPlanillas[0];
+      if (!planilla) return;
+
+      const tabsContainer = document.getElementById('planillas-tabs');
+      const iframe = document.getElementById('viewer-iframe');
+      const titleEl = document.getElementById('viewer-title');
+      const extBtn = document.getElementById('viewer-external-btn');
+
+      if (titleEl) titleEl.textContent = planilla.title;
+      if (extBtn) extBtn.href = planilla.url;
+
+      if (tabsContainer) {
+        const colsClass = currentViewerPlanillas.length <= 2
+          ? 'grid grid-cols-2 gap-1.5'
+          : 'grid grid-cols-2 sm:grid-cols-4 gap-1.5';
+        tabsContainer.className = colsClass;
+        tabsContainer.innerHTML = currentViewerPlanillas.map((p, i) => {
+          const active = i === index;
+          return `
+            <button type="button" onclick="selectPlanillaTab(${i})"
+              class="px-2.5 py-2 rounded-xl text-[11px] font-bold transition-all truncate ${active
+                ? 'bg-asnc-green text-white shadow-sm'
+                : 'bg-white text-slate-600 border border-slate-200 hover:border-asnc-green/50'}">
+              ${escapeHtml(p.shortLabel)}
+            </button>
+          `;
+        }).join('');
+      }
+
+      showViewerLoader();
+      if (iframe) iframe.src = planilla.url;
     }
 
     function closeViewerModal() {
-      document.getElementById('viewer-modal').classList.add('hidden');
-      document.getElementById('planillas-selector-bar').classList.add('hidden');
-      document.getElementById('viewer-iframe').src = 'about:blank';
-    }
-
-    function isGoogleDriveUrl(url) {
-      return typeof url === 'string' && url.includes('drive.google.com');
-    }
-
-    function extractDriveFileId(url) {
-      if (!url || typeof url !== 'string') return null;
-      const match = url.match(/\/file\/d\/([^/]+)/) || url.match(/[?&]id=([^&]+)/);
-      return match && match[1] ? match[1] : null;
-    }
-
-    function toDrivePreviewUrl(url) {
-      if (!url) return 'about:blank';
-      const fileId = extractDriveFileId(url);
-      if (fileId) {
-        return `https://drive.google.com/file/d/${fileId}/preview`;
-      }
-      return url;
+      const modal = document.getElementById('viewer-modal');
+      const iframe = document.getElementById('viewer-iframe');
+      if (modal) modal.classList.add('hidden');
+      if (iframe) iframe.src = 'about:blank';
     }
 
     /**
-     * =========================================================
-     * VISOR DE PLANO DE LA UNIDAD (PINCH-TO-ZOOM + ARRASTRE)
-     * =========================================================
+     * Visor de Plano de la Unidad con Zoom táctil (pinch-to-zoom) y arrastre
      */
-    function openMapModal(title, imgUrl) {
-      document.getElementById('map-modal-title').textContent = title || 'Mapa de la Unidad UCI';
-      const subtitleEl = document.getElementById('map-modal-subtitle');
+    function openMapModal(resource) {
+      const modal = document.getElementById('map-modal');
+      const titleEl = document.getElementById('map-modal-title');
+      const pdfBtn = document.getElementById('map-open-pdf-btn');
       const imgEl = document.getElementById('uci-map-image');
       const svgEl = document.getElementById('uci-floorplan-svg');
-      const openBtn = document.getElementById('map-open-pdf-btn');
 
-      document.getElementById('map-modal').classList.remove('hidden');
-      const fitScale = window.innerWidth < 640 ? Math.max(0.45, (window.innerWidth - 24) / 880) : 0.85;
-      resetMapTransform(fitScale);
+      if (titleEl && resource) titleEl.textContent = resource.titulo || 'Mapa de la Unidad UCI';
+      if (pdfBtn && resource && resource.url) pdfBtn.href = resource.url;
 
-      // Enlace del botón superior para abrir la imagen original si el usuario lo prefiere
-      if (openBtn && imgUrl && imgUrl.startsWith('http')) {
-        openBtn.href = imgUrl;
-        openBtn.textContent = 'Abrir Drive';
-      }
-
-      // Intentar cargar la imagen real del plano (soporta archivos locales y enlaces de Google Drive)
-      if (imgUrl && !imgUrl.startsWith('#demo')) {
-        const driveId = isGoogleDriveUrl(imgUrl) ? extractDriveFileId(imgUrl) : null;
-        const candidates = driveId
-          ? [
-              `https://drive.google.com/thumbnail?id=${driveId}&sz=w2000`,
-              `https://lh3.googleusercontent.com/d/${driveId}=w2000`
-            ]
-          : [imgUrl];
+      if (imgEl && svgEl) {
+        const driveId = extractDriveFileId(resource ? resource.url : '');
+        const candidates = [];
+        if (driveId) {
+          candidates.push(`https://drive.google.com/thumbnail?id=${driveId}&sz=w2000`);
+          candidates.push(`https://lh3.googleusercontent.com/d/${driveId}=w2000`);
+        }
+        candidates.push('./mapa-uci.png');
 
         let attempt = 0;
-        imgEl.referrerPolicy = 'no-referrer';
-        subtitleEl.textContent = 'Cargando plano de la unidad...';
-
-        imgEl.onload = () => {
-          imgEl.classList.remove('hidden');
-          svgEl.classList.add('hidden');
-          subtitleEl.textContent = 'Pellizca con 2 dedos, usa la rueda o arrastra para moverte';
-        };
-
-        imgEl.onerror = () => {
-          attempt++;
-          if (attempt < candidates.length) {
-            imgEl.src = candidates[attempt];
-          } else {
+        const tryNext = () => {
+          if (attempt >= candidates.length) {
             imgEl.classList.add('hidden');
             svgEl.classList.remove('hidden');
-            subtitleEl.textContent = 'No se pudo cargar la imagen. Comprueba en Drive que sea "Cualquier persona con el enlace"';
+            return;
           }
+          const src = candidates[attempt++];
+          imgEl.referrerPolicy = 'no-referrer';
+          imgEl.onload = () => {
+            imgEl.classList.remove('hidden');
+            svgEl.classList.add('hidden');
+            resetMapTransform(1);
+          };
+          imgEl.onerror = tryNext;
+          imgEl.src = src;
         };
-
-        imgEl.src = candidates[0];
-      } else {
-        imgEl.classList.add('hidden');
-        svgEl.classList.remove('hidden');
-        subtitleEl.textContent = 'Pellizca con 2 dedos, usa la rueda o arrastra para moverte';
+        tryNext();
       }
+
+      if (modal) modal.classList.remove('hidden');
+      setTimeout(() => resetMapTransform(1), 50);
     }
 
     function closeMapModal() {
-      document.getElementById('map-modal').classList.add('hidden');
+      const modal = document.getElementById('map-modal');
+      if (modal) modal.classList.add('hidden');
+    }
+
+    function updateMapTransform() {
+      const layer = document.getElementById('map-transform-layer');
+      const badge = document.getElementById('zoom-badge');
+      if (layer) {
+        layer.style.transform = `translate3d(${mapState.x}px, ${mapState.y}px, 0) scale(${mapState.scale})`;
+      }
+      if (badge) {
+        badge.textContent = `${Math.round(mapState.scale * 100)}%`;
+      }
+    }
+
+    function resetMapTransform(targetScale) {
+      const viewport = document.getElementById('map-viewport');
+      const vw = viewport ? viewport.clientWidth : window.innerWidth;
+      const autoScale = vw < 920 ? Math.max(0.4, (vw - 24) / 920) : 1;
+      mapState.scale = targetScale && targetScale !== 1 ? targetScale : autoScale;
+      mapState.x = 0;
+      mapState.y = 0;
+      updateMapTransform();
     }
 
     function zoomMap(delta) {
-      mapState.scale = clamp(mapState.scale + delta, mapState.minScale, mapState.maxScale);
-      applyMapTransform();
-    }
-
-    function resetMapTransform(targetScale = 1) {
-      mapState.scale = clamp(targetScale, mapState.minScale, mapState.maxScale);
-      mapState.x = 0;
-      mapState.y = 0;
-      applyMapTransform();
-    }
-
-    function applyMapTransform() {
-      const layer = document.getElementById('map-transform-layer');
-      layer.style.transform = `translate(${mapState.x}px, ${mapState.y}px) scale(${mapState.scale})`;
-      document.getElementById('zoom-badge').textContent = `${Math.round(mapState.scale * 100)}%`;
+      mapState.scale = Math.min(mapState.maxScale, Math.max(mapState.minScale, mapState.scale + delta));
+      updateMapTransform();
     }
 
     function initMapInteractions() {
       const viewport = document.getElementById('map-viewport');
+      if (!viewport) return;
 
       viewport.addEventListener('wheel', (e) => {
         e.preventDefault();
-        zoomMap(e.deltaY < 0 ? 0.15 : -0.15);
+        const delta = e.deltaY < 0 ? 0.15 : -0.15;
+        zoomMap(delta);
       }, { passive: false });
 
       viewport.addEventListener('mousedown', (e) => {
@@ -1969,12 +2213,14 @@
         mapState.startX = e.clientX - mapState.x;
         mapState.startY = e.clientY - mapState.y;
       });
+
       window.addEventListener('mousemove', (e) => {
         if (!mapState.isDragging) return;
         mapState.x = e.clientX - mapState.startX;
         mapState.y = e.clientY - mapState.startY;
-        applyMapTransform();
+        updateMapTransform();
       });
+
       window.addEventListener('mouseup', () => {
         mapState.isDragging = false;
       });
@@ -1999,161 +2245,675 @@
         if (e.touches.length === 1 && mapState.isDragging) {
           mapState.x = e.touches[0].clientX - mapState.startX;
           mapState.y = e.touches[0].clientY - mapState.startY;
-          applyMapTransform();
+          updateMapTransform();
         } else if (e.touches.length === 2 && mapState.initialPinchDist) {
           const dist = Math.hypot(
             e.touches[1].clientX - e.touches[0].clientX,
             e.touches[1].clientY - e.touches[0].clientY
           );
-          mapState.scale = clamp(mapState.initialPinchScale * (dist / mapState.initialPinchDist), mapState.minScale, mapState.maxScale);
-          applyMapTransform();
+          const nextScale = mapState.initialPinchScale * (dist / mapState.initialPinchDist);
+          mapState.scale = Math.min(mapState.maxScale, Math.max(mapState.minScale, nextScale));
+          updateMapTransform();
         }
       }, { passive: false });
 
-      viewport.addEventListener('touchend', (e) => {
-        if (e.touches.length < 2) mapState.initialPinchDist = null;
-        if (e.touches.length === 0) mapState.isDragging = false;
+      viewport.addEventListener('touchend', () => {
+        mapState.isDragging = false;
+        mapState.initialPinchDist = null;
       });
     }
 
-    function clamp(val, min, max) {
-      return Math.min(Math.max(val, min), max);
+    /**
+     * Sincronización en vivo con Google Sheets (Contenidos + Configuracion)
+     */
+    function parseCSV(text) {
+      const rows = [];
+      let row = [];
+      let current = '';
+      let inQuotes = false;
+
+      for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        const next = text[i + 1];
+        if (inQuotes) {
+          if (ch === '"' && next === '"') {
+            current += '"';
+            i++;
+          } else if (ch === '"') {
+            inQuotes = false;
+          } else {
+            current += ch;
+          }
+        } else if (ch === '"') {
+          inQuotes = true;
+        } else if (ch === ',') {
+          row.push(current);
+          current = '';
+        } else if (ch === '\r' && next === '\n') {
+          row.push(current);
+          rows.push(row);
+          row = [];
+          current = '';
+          i++;
+        } else if (ch === '\n' || ch === '\r') {
+          row.push(current);
+          rows.push(row);
+          row = [];
+          current = '';
+        } else {
+          current += ch;
+        }
+      }
+      if (current.length > 0 || row.length > 0) {
+        row.push(current);
+        rows.push(row);
+      }
+      return rows;
+    }
+
+    function normalizeHeader(str) {
+      return String(str || '')
+        .trim()
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '');
+    }
+
+    function isTruthyCell(val) {
+      const s = normalizeHeader(val);
+      return s === 'si' || s === 'true' || s === '1' || s === 'yes' || s === 'x';
+    }
+
+    function buildShortPlanillaLabel(title, bloque) {
+      const lower = String(title || '').toLowerCase();
+      const isProximo = lower.includes('próximo') || lower.includes('proximo') || lower.includes('siguiente');
+      const isTcae = lower.includes('tcae') || bloque === 'TCAE';
+      const role = isTcae ? 'TCAEs' : 'Enfermería';
+      return `${role} · ${isProximo ? 'Próximo' : 'Actual'}`;
+    }
+
+    function processLiveSheetResources(rawRows) {
+      if (!rawRows || rawRows.length < 2) return null;
+      const headers = rawRows[0].map(normalizeHeader);
+      const col = (name) => headers.findIndex(h => h === name || h.includes(name));
+
+      const idxBloque = col('bloque');
+      const idxEtiqueta = col('etiqueta');
+      const idxTitulo = col('titulo');
+      const idxDesc = col('descripcion');
+      const idxTipo = col('tipo');
+      const idxUrl = col('url');
+      const idxProt = col('protegido');
+      const idxActivo = col('activo');
+      const idxOrden = col('orden');
+
+      const parsedResources = [];
+      const extractedPlanillas = [];
+      const planillaCardByBlock = new Map();
+
+      for (let i = 1; i < rawRows.length; i++) {
+        const cols = rawRows[i];
+        if (!cols || cols.every(c => !String(c || '').trim())) continue;
+
+        const titulo = String(cols[idxTitulo] || '').trim();
+        if (!titulo) continue;
+
+        const activoRaw = idxActivo !== -1 ? String(cols[idxActivo] || '').trim() : 'Sí';
+        if (activoRaw && !isTruthyCell(activoRaw)) continue;
+
+        const bloque = String(cols[idxBloque] || 'Bienvenida').trim() || 'Bienvenida';
+        const etiqueta = String(cols[idxEtiqueta] || bloque).trim();
+        const descripcion = idxDesc !== -1 ? String(cols[idxDesc] || '').trim() : '';
+        const tipo = idxTipo !== -1 ? String(cols[idxTipo] || 'Drive').trim() : 'Drive';
+        const url = idxUrl !== -1 ? String(cols[idxUrl] || '').trim() : '';
+        const protegido = idxProt !== -1 ? isTruthyCell(cols[idxProt]) : false;
+        const orden = idxOrden !== -1 && cols[idxOrden] !== '' ? (Number(cols[idxOrden]) || i) : i;
+
+        if (normalizeHeader(tipo).includes('planilla')) {
+          const lower = titulo.toLowerCase();
+          const profile = lower.includes('tcae') || bloque === 'TCAE' ? 'TCAE' : 'Enfermería';
+          extractedPlanillas.push({
+            id: `planilla-${i}`,
+            bloque,
+            profile,
+            shortLabel: buildShortPlanillaLabel(titulo, bloque),
+            title: titulo,
+            url
+          });
+
+          if (!planillaCardByBlock.has(bloque)) {
+            const groupTitle = bloque === 'Enfermería'
+              ? 'Planillas Enfermería UCI 2026'
+              : (bloque === 'TCAE' ? 'Planillas TCAEs UCI 2026' : 'Planillas UCI 2026');
+            const card = {
+              id: `res-planillas-${normalizeHeader(bloque)}`,
+              bloque,
+              etiqueta: etiqueta || 'Gestión de RRHH',
+              titulo: groupTitle,
+              descripcion: descripcion || 'Turnos del mes actual y próximo (acceso con contraseña).',
+              tipo: 'Planillas',
+              url,
+              protegido: true,
+              activo: true,
+              orden
+            };
+            planillaCardByBlock.set(bloque, card);
+            parsedResources.push(card);
+          }
+          continue;
+        }
+
+        parsedResources.push({
+          id: `sheet-${i}-${normalizeHeader(titulo).slice(0, 18)}`,
+          bloque,
+          etiqueta,
+          titulo,
+          descripcion,
+          tipo,
+          url,
+          protegido,
+          activo: true,
+          orden
+        });
+      }
+
+      return { resources: parsedResources, planillas: extractedPlanillas };
+    }
+
+    async function syncConfigFromSheets() {
+      try {
+        const sep = LIVE_SHEETS_CONFIG_URL.includes('?') ? '&' : '?';
+        const res = await fetch(`${LIVE_SHEETS_CONFIG_URL}${sep}_t=${Date.now()}`, { cache: 'no-store' });
+        if (!res.ok) return;
+        const csvText = await res.text();
+        const rows = parseCSV(csvText);
+        if (!rows || rows.length < 2) return;
+
+        const configMap = {};
+        for (let i = 1; i < rows.length; i++) {
+          const key = normalizeHeader(rows[i][0]);
+          const val = String(rows[i][1] || '').trim();
+          if (key) configMap[key] = val;
+        }
+
+        if (configMap['clave_planillas']) {
+          state.unitPassword = configMap['clave_planillas'];
+          localStorage.setItem('uci_asnc_password', state.unitPassword);
+          const passInput = document.getElementById('admin-pass-input');
+          if (passInput) passInput.value = state.unitPassword;
+        }
+
+        if (configMap['orden_etiquetas']) {
+          state.tagOrder = configMap['orden_etiquetas']
+            .split(',')
+            .map(s => s.trim())
+            .filter(Boolean);
+          persistTagOrder();
+        }
+
+        const banner = document.getElementById('notice-banner');
+        const noticeTitle = document.getElementById('notice-title');
+        const noticeText = document.getElementById('notice-text');
+        if ('aviso_titulo' in configMap && noticeTitle && configMap['aviso_titulo']) {
+          noticeTitle.textContent = configMap['aviso_titulo'];
+        }
+        if ('aviso_texto' in configMap && noticeText && banner) {
+          if (!configMap['aviso_texto']) {
+            banner.classList.add('hidden');
+          } else {
+            noticeText.textContent = configMap['aviso_texto'];
+            if (!state.noticeDismissed) banner.classList.remove('hidden');
+          }
+        }
+      } catch (err) {
+        console.warn('No se pudo leer la pestaña Configuracion:', err);
+      }
+    }
+
+    async function syncLiveGoogleSheets(silent) {
+      const url = state.sheetsUrl || LIVE_SHEETS_CONTENIDOS_URL;
+      if (!url) return false;
+
+      try {
+        const sep = url.includes('?') ? '&' : '?';
+        const response = await fetch(`${url}${sep}_t=${Date.now()}`, { cache: 'no-store' });
+        if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+        const csvText = await response.text();
+        const rows = parseCSV(csvText);
+        const processed = processLiveSheetResources(rows);
+
+        if (processed && processed.resources.length > 0) {
+          state.resources = processed.resources;
+          state.usingLiveSheets = true;
+          persistResources();
+
+          if (processed.planillas.length > 0) {
+            activePlanillas = processed.planillas;
+            persistPlanillas();
+          }
+
+          await syncConfigFromSheets();
+          updateSettingsStatusUI();
+          renderCategoryProgress();
+          renderTagFilters();
+          renderResources();
+          renderAdminResourcesList();
+          if (!silent) showToast(`Sincronizado: ${processed.resources.length} recursos cargados`);
+          return true;
+        }
+      } catch (err) {
+        console.warn('Sincronización en vivo no disponible, usando caché local:', err);
+        if (!silent) showToast('No se pudo conectar con Google Sheets');
+      }
+      return false;
+    }
+
+    async function loadFromGoogleSheets() {
+      const input = document.getElementById('sheets-csv-input');
+      const feedback = document.getElementById('sheets-feedback');
+      const url = input ? input.value.trim() : '';
+
+      if (!url) {
+        if (feedback) {
+          feedback.textContent = 'Pega el enlace CSV publicado de Google Sheets.';
+          feedback.className = 'text-xs font-semibold mt-1 text-red-600';
+        }
+        return;
+      }
+
+      state.sheetsUrl = url;
+      localStorage.setItem('uci_asnc_sheets_url', url);
+
+      if (feedback) {
+        feedback.textContent = 'Conectando con Google Sheets...';
+        feedback.className = 'text-xs font-semibold mt-1 text-slate-500';
+      }
+
+      const ok = await syncLiveGoogleSheets(true);
+      if (feedback) {
+        if (ok) {
+          feedback.textContent = `¡Conectado! ${state.resources.length} recursos cargados en vivo.`;
+          feedback.className = 'text-xs font-semibold mt-1 text-asnc-green';
+        } else {
+          feedback.textContent = 'Error al leer el CSV. Comprueba que la hoja esté publicada en la web como CSV.';
+          feedback.className = 'text-xs font-semibold mt-1 text-red-600';
+        }
+      }
     }
 
     /**
-     * =========================================================
-     * PANEL DE ADMINISTRACIÓN (CRUD EN VIVO, CSV Y CONTRASEÑA)
-     * =========================================================
+     * Tour guiado interactivo de 6 pasos con foco (Spotlight)
+     */
+    const tourState = {
+      active: false,
+      stepIndex: 0,
+      steps: [],
+      previousBlock: null
+    };
+
+    function findPlanillasBlock() {
+      const found = state.resources.find(r => r.activo !== false && r.tipo === 'Planillas' && r.bloque === state.profile) ||
+                    state.resources.find(r => r.activo !== false && r.tipo === 'Planillas');
+      return found ? found.bloque : 'Bienvenida';
+    }
+
+    function getTourStepsForProfile(profile) {
+      const roleLabel = profile === 'TCAE' ? 'TCAEs' : 'Enfermería';
+      const planillasBlock = findPlanillasBlock();
+      const exampleDocs = profile === 'TCAE'
+        ? 'lencería, limpieza, dietas, bomba FreeGo y colchones'
+        : 'gestión de RRHH, farmacia UCI y protocolos específicos';
+
+      return [
+        {
+          title: `Bienvenid@ a UCI ASNC (${roleLabel})`,
+          description: `Esta app reúne en un solo lugar todo el Plan de Acogida adaptado a tu perfil de ${roleLabel}.`,
+          tip: 'Te enseñamos en menos de 1 minuto dónde tocar para sacarle el máximo partido.',
+          targetSelector: null,
+          tapLabel: '',
+          icon: `<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 21v-8.25M15.75 21v-8.25M8.25 21v-8.25M3 9l9-6 9 6m-1.5 12V10.332A48.36 48.36 0 0012 9.75c-2.551 0-5.056.2-7.5.582V21" /></svg>`
+        },
+        {
+          title: 'Alterna entre Bienvenida y tu Categoría',
+          description: `Aquí arriba puedes cambiar en un toque entre General / Bienvenida (guías y mapa de la UCI) y tu pestaña de ${roleLabel}.`,
+          tip: `En ${roleLabel} encontrarás ${exampleDocs}.`,
+          targetSelector: '#block-tabs-container',
+          tapLabel: 'Cambia de bloque aquí',
+          icon: `<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M7.5 21L3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5" /></svg>`
+        },
+        {
+          title: 'Controla tu progreso y lo pendiente',
+          description: `Dentro de ${roleLabel}, esta barra te muestra cuántos recursos has consultado ya y cuántos te quedan pendientes.`,
+          tip: 'Además, cada sección/etiqueta que revises marcará un tick verde (✓) junto a su nombre para que nunca pierdas el hilo.',
+          targetSelector: '#category-progress-card',
+          tapLabel: 'Tu progreso aquí',
+          beforeShow: () => {
+            if (state.activeBlock !== profile) switchBlock(profile);
+          },
+          icon: `<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.4" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>`
+        },
+        {
+          title: 'Buscador rápido en la lupa',
+          description: '¿Buscas un protocolo concreto con prisa? Toca esta lupa en la cabecera para desplegar el buscador instantáneo.',
+          tip: 'Busca por palabra clave (por ejemplo: "mapa", "planilla", "farmacia" o "dietas") en toda la app.',
+          targetSelector: '#search-toggle-btn',
+          tapLabel: 'Toca la lupa',
+          icon: `<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.3" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" /></svg>`
+        },
+        {
+          title: 'Consulta las Planillas UCI 2026',
+          description: 'Tus cuadrantes de turnos del mes actual y del mes próximo están protegidos con la contraseña de la unidad.',
+          tip: 'Solo tendrás que introducir la contraseña una vez por sesión y podrás hacer zoom con dos dedos sobre la planilla.',
+          targetSelector: '[data-tour-planillas="true"]',
+          tapLabel: 'Abre tus planillas',
+          beforeShow: () => {
+            if (state.activeBlock !== planillasBlock) switchBlock(planillasBlock);
+            if (state.activeTag !== 'Todas') selectTagFilter('Todas');
+          },
+          icon: `<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75" /></svg>`
+        },
+        {
+          title: 'Instala la app o repite esta guía',
+          description: 'Desde la barra superior puedes instalar UCI ASNC en la pantalla de inicio de tu móvil, cambiar de perfil o volver a ver esta guía pulsando "?".',
+          tip: '¡Todo listo! Ya puedes empezar a explorar los documentos de la UCI.',
+          targetSelector: '#header-actions',
+          tapLabel: 'Accesos rápidos',
+          icon: `<svg class="w-5 h-5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.5 1.5H8.25A2.25 2.25 0 006 3.75v16.5a2.25 2.25 0 002.25 2.25h7.5A2.25 2.25 0 0018 20.25V3.75a2.25 2.25 0 00-2.25-2.25H13.5" /></svg>`
+        }
+      ];
+    }
+
+    function maybeAutoStartTour() {
+      if (!state.profile) return;
+      const seenKey = `uci_asnc_tour_seen_${state.profile}_v2`;
+      if (localStorage.getItem(seenKey) !== 'true') {
+        setTimeout(() => startGuidedTour(false), 450);
+      }
+    }
+
+    function startGuidedTour(manual) {
+      if (!state.profile) return;
+      tourState.active = true;
+      tourState.stepIndex = 0;
+      tourState.previousBlock = state.activeBlock;
+      tourState.steps = getTourStepsForProfile(state.profile);
+
+      const modal = document.getElementById('tour-modal');
+      if (modal) modal.classList.remove('hidden');
+      renderTourStep();
+    }
+
+    function renderTourStep() {
+      if (!tourState.active) return;
+      const step = tourState.steps[tourState.stepIndex];
+      if (!step) return;
+
+      if (typeof step.beforeShow === 'function') {
+        step.beforeShow();
+      }
+
+      const total = tourState.steps.length;
+      const num = tourState.stepIndex + 1;
+      const roleLabel = state.profile === 'TCAE' ? 'TCAEs' : 'Enfermería';
+
+      document.getElementById('tour-step-counter').textContent = `${num} de ${total}`;
+      document.getElementById('tour-profile-badge').textContent = roleLabel;
+      document.getElementById('tour-progress-bar').style.width = `${Math.round((num / total) * 100)}%`;
+      document.getElementById('tour-icon-box').innerHTML = step.icon;
+      document.getElementById('tour-title').textContent = step.title;
+      document.getElementById('tour-description').textContent = step.description;
+      document.getElementById('tour-tip-text').textContent = step.tip;
+
+      const prevBtn = document.getElementById('tour-prev-btn');
+      const nextBtn = document.getElementById('tour-next-btn');
+      if (prevBtn) prevBtn.classList.toggle('hidden', tourState.stepIndex === 0);
+      if (nextBtn) nextBtn.textContent = num === total ? '¡Empezar!' : 'Siguiente';
+
+      const dotsEl = document.getElementById('tour-dots');
+      if (dotsEl) {
+        dotsEl.innerHTML = tourState.steps.map((_, i) => `
+          <span class="h-1.5 rounded-full transition-all ${i === tourState.stepIndex ? 'w-5 bg-asnc-green' : 'w-1.5 bg-slate-200'}"></span>
+        `).join('');
+      }
+
+      requestAnimationFrame(() => positionTourSpotlight(step));
+    }
+
+    function positionTourSpotlight(step) {
+      const backdrop = document.getElementById('tour-backdrop');
+      const spotlight = document.getElementById('tour-spotlight');
+      const tapLabel = document.getElementById('tour-tap-label');
+      const cardWrapper = document.getElementById('tour-card-wrapper');
+      if (!backdrop || !spotlight || !cardWrapper) return;
+
+      const target = step.targetSelector ? document.querySelector(step.targetSelector) : null;
+      const rect = target ? target.getBoundingClientRect() : null;
+      const hasValidRect = rect && rect.width > 0 && rect.height > 0;
+
+      if (!hasValidRect) {
+        spotlight.classList.add('hidden');
+        backdrop.classList.remove('hidden');
+        cardWrapper.style.top = '50%';
+        cardWrapper.style.bottom = 'auto';
+        cardWrapper.style.transform = 'translateY(-50%)';
+        return;
+      }
+
+      if (rect.top < 60 || rect.bottom > window.innerHeight - 60) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+
+      setTimeout(() => {
+        const r = target.getBoundingClientRect();
+        const pad = 6;
+        backdrop.classList.add('hidden');
+        spotlight.classList.remove('hidden');
+        spotlight.style.top = `${Math.max(4, r.top - pad)}px`;
+        spotlight.style.left = `${Math.max(4, r.left - pad)}px`;
+        spotlight.style.width = `${r.width + pad * 2}px`;
+        spotlight.style.height = `${r.height + pad * 2}px`;
+
+        if (tapLabel) tapLabel.textContent = step.tapLabel || 'Toca aquí';
+
+        const spaceBelow = window.innerHeight - r.bottom;
+        cardWrapper.style.transform = 'none';
+        if (spaceBelow > 290) {
+          cardWrapper.style.top = `${Math.min(window.innerHeight - 300, r.bottom + 42)}px`;
+          cardWrapper.style.bottom = 'auto';
+        } else {
+          cardWrapper.style.top = 'auto';
+          cardWrapper.style.bottom = `${Math.min(window.innerHeight - 280, Math.max(16, window.innerHeight - r.top + 18))}px`;
+        }
+      }, 120);
+    }
+
+    function nextTourStep() {
+      if (tourState.stepIndex < tourState.steps.length - 1) {
+        tourState.stepIndex++;
+        renderTourStep();
+      } else {
+        closeGuidedTour(true);
+      }
+    }
+
+    function prevTourStep() {
+      if (tourState.stepIndex > 0) {
+        tourState.stepIndex--;
+        renderTourStep();
+      }
+    }
+
+    function closeGuidedTour(markSeen) {
+      tourState.active = false;
+      const modal = document.getElementById('tour-modal');
+      if (modal) modal.classList.add('hidden');
+      if (markSeen && state.profile) {
+        localStorage.setItem(`uci_asnc_tour_seen_${state.profile}_v2`, 'true');
+      }
+      if (tourState.previousBlock && state.activeBlock !== tourState.previousBlock) {
+        switchBlock(tourState.previousBlock);
+      }
+    }
+
+    window.addEventListener('resize', () => {
+      if (tourState.active && tourState.steps[tourState.stepIndex]) {
+        positionTourSpotlight(tourState.steps[tourState.stepIndex]);
+      }
+    });
+
+    /**
+     * Banner de bienvenida, acceso oculto de administración y Toast
+     */
+    function dismissNotice() {
+      state.noticeDismissed = true;
+      localStorage.setItem('uci_asnc_notice_dismissed', 'true');
+      const banner = document.getElementById('notice-banner');
+      if (banner) banner.classList.add('hidden');
+    }
+
+    function restoreNotice() {
+      state.noticeDismissed = false;
+      localStorage.removeItem('uci_asnc_notice_dismissed');
+      const banner = document.getElementById('notice-banner');
+      if (banner) banner.classList.remove('hidden');
+      showToast('Banner de bienvenida visible de nuevo');
+    }
+
+    let footerTapCount = 0;
+    let footerTapTimer = null;
+    function handleFooterTap() {
+      footerTapCount++;
+      clearTimeout(footerTapTimer);
+      footerTapTimer = setTimeout(() => { footerTapCount = 0; }, 1400);
+      if (footerTapCount >= 5) {
+        footerTapCount = 0;
+        const gearBtn = document.getElementById('admin-gear-btn');
+        if (gearBtn) gearBtn.classList.remove('hidden');
+        openSettingsModal();
+      }
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const toast = document.getElementById('toast');
+      const msgEl = document.getElementById('toast-message');
+      if (!toast || !msgEl) return;
+      msgEl.textContent = msg;
+      toast.classList.remove('hidden');
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => toast.classList.add('hidden'), 2800);
+    }
+
+    /**
+     * Panel de Administración (CRUD local, Sheets, Seguridad y exportación PWA)
      */
     function openSettingsModal() {
-      switchSettingsTab(state.settingsTab);
+      const modal = document.getElementById('settings-modal');
+      if (modal) modal.classList.remove('hidden');
+      switchSettingsTab(state.settingsTab || 'crud');
       renderAdminResourcesList();
       updateSettingsStatusUI();
-      document.getElementById('sheets-feedback').classList.add('hidden');
-      document.getElementById('settings-modal').classList.remove('hidden');
     }
 
     function closeSettingsModal() {
-      document.getElementById('settings-modal').classList.add('hidden');
-      state.deleteConfirmId = null;
+      const modal = document.getElementById('settings-modal');
+      if (modal) modal.classList.add('hidden');
     }
 
     function switchSettingsTab(tab) {
       state.settingsTab = tab;
-      ['crud', 'sheets', 'security'].forEach(t => {
-        const btn = document.getElementById(`stab-${t}`);
-        const pane = document.getElementById(`settings-pane-${t}`);
-        if (t === tab) {
-          btn.className = 'py-2 px-2 rounded-xl text-xs font-bold bg-asnc-green text-white shadow-sm transition-all';
-          pane.classList.remove('hidden');
-        } else {
-          btn.className = 'py-2 px-2 rounded-xl text-xs font-bold bg-white text-slate-600 hover:bg-slate-100 border border-slate-200 transition-all';
-          pane.classList.add('hidden');
+      ['crud', 'sheets', 'security'].forEach(key => {
+        const btn = document.getElementById(`stab-${key}`);
+        const pane = document.getElementById(`settings-pane-${key}`);
+        const active = key === tab;
+        if (btn) {
+          btn.className = active
+            ? 'py-2 px-2 rounded-xl text-xs font-bold transition-all bg-asnc-green text-white shadow-sm'
+            : 'py-2 px-2 rounded-xl text-xs font-bold transition-all text-slate-500 hover:bg-white';
         }
+        if (pane) pane.classList.toggle('hidden', !active);
       });
+    }
+
+    function updateSettingsStatusUI() {
+      const dot = document.getElementById('data-source-dot');
+      const statusText = document.getElementById('settings-status-text');
+      const restoreBtn = document.getElementById('restore-demo-btn');
+
+      if (state.usingLiveSheets) {
+        if (dot) {
+          dot.classList.remove('bg-amber-400');
+          dot.classList.add('bg-asnc-lime');
+        }
+        if (statusText) statusText.textContent = `Google Sheets en vivo (${state.resources.length} recursos)`;
+        if (restoreBtn) restoreBtn.classList.remove('hidden');
+      } else {
+        if (dot) {
+          dot.classList.remove('bg-asnc-lime');
+          dot.classList.add('bg-amber-400');
+        }
+        if (statusText) statusText.textContent = `Catálogo local (${state.resources.length} recursos)`;
+      }
     }
 
     function renderAdminResourcesList() {
       const list = document.getElementById('admin-resources-list');
-      document.getElementById('admin-res-count').textContent = state.resources.length;
+      const countEl = document.getElementById('admin-res-count');
+      if (!list) return;
+      if (countEl) countEl.textContent = String(state.resources.length);
 
-      list.innerHTML = state.resources.map(r => {
-        const confirming = state.deleteConfirmId === r.id;
-        return `
-          <div class="p-3 rounded-xl bg-white border border-slate-200 flex items-center justify-between gap-2">
-            <div class="min-w-0 flex-1">
-              <div class="flex items-center gap-1.5">
-                <span class="px-1.5 py-0.5 rounded bg-asnc-soft text-asnc-dark text-[9px] font-bold uppercase">${escapeHtml(r.bloque)}</span>
-                <span class="text-[10px] text-slate-400 truncate">${escapeHtml(r.etiqueta)}</span>
-              </div>
-              <p class="text-xs font-bold text-asnc-ink truncate mt-0.5">${escapeHtml(r.titulo)}</p>
-            </div>
-            <div class="flex items-center gap-1 shrink-0">
-              ${confirming ? `
-                <button onclick="confirmDeleteResource('${escapeJsAttr(r.id)}')" class="px-2 py-1 rounded-lg bg-red-600 text-white text-[10px] font-bold">Borrar</button>
-                <button onclick="cancelDeleteResource()" class="px-2 py-1 rounded-lg bg-slate-100 text-slate-600 text-[10px] font-bold">No</button>
-              ` : `
-                <button onclick="startEditResource('${escapeJsAttr(r.id)}')" title="Editar" class="p-1.5 rounded-lg bg-slate-100 text-slate-600 hover:bg-asnc-soft hover:text-asnc-green">
-                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L6.832 19.82a4.5 4.5 0 01-1.897 1.13l-2.685.8.8-2.685a4.5 4.5 0 011.13-1.897L16.863 4.487z" /></svg>
-                </button>
-                <button onclick="requestDeleteResource('${escapeJsAttr(r.id)}')" title="Eliminar" class="p-1.5 rounded-lg bg-slate-100 text-slate-600 hover:bg-red-50 hover:text-red-600">
-                  <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M14.74 9l-.346 9m-4.788 0L9.26 9m9.968-3.21c.342.052.682.107 1.022.166m-1.022-.165L18.16 19.673a2.25 2.25 0 01-2.244 2.077H8.084a2.25 2.25 0 01-2.244-2.077L4.772 5.79m14.456 0a48.108 48.108 0 00-3.478-.397m-12 .562c.34-.059.68-.114 1.022-.165m0 0a48.11 48.11 0 013.478-.397m7.5 0v-.916c0-1.18-.91-2.164-2.09-2.201a51.964 51.964 0 00-3.32 0c-1.18.037-2.09 1.022-2.09 2.201v.916m7.5 0a48.667 48.667 0 00-7.5 0" /></svg>
-                </button>
-              `}
-            </div>
+      list.innerHTML = state.resources.map(res => `
+        <div class="p-3 rounded-xl bg-slate-50 border border-slate-200/80 flex items-center justify-between gap-2">
+          <div class="min-w-0 flex-1">
+            <p class="text-[10px] font-bold text-asnc-green uppercase">${escapeHtml(res.bloque)} · ${escapeHtml(res.etiqueta || '')}</p>
+            <p class="text-xs font-bold text-asnc-ink truncate">${escapeHtml(res.titulo)}</p>
           </div>
-        `;
-      }).join('');
-    }
-
-    function startEditResource(id) {
-      const r = state.resources.find(item => item.id === id);
-      if (!r) return;
-
-      document.getElementById('edit-res-id').value = r.id;
-      document.getElementById('res-bloque').value = r.bloque;
-      document.getElementById('res-etiqueta').value = r.etiqueta;
-      document.getElementById('res-tipo').value = ['Drive', 'Enlace', 'Plano'].includes(r.tipo) ? r.tipo : 'Drive';
-      document.getElementById('res-protegido').checked = !!r.protegido;
-      document.getElementById('res-titulo').value = r.titulo;
-      document.getElementById('res-descripcion').value = r.descripcion || '';
-      document.getElementById('res-url').value = r.url && r.url.startsWith('http') ? r.url : '';
-
-      document.getElementById('form-mode-title').textContent = 'Editando recurso';
-      document.getElementById('save-res-btn').textContent = 'Guardar cambios';
-      document.getElementById('cancel-edit-btn').classList.remove('hidden');
-    }
-
-    function resetResourceForm() {
-      document.getElementById('resource-form').reset();
-      document.getElementById('edit-res-id').value = '';
-      document.getElementById('form-mode-title').textContent = 'Añadir nuevo recurso';
-      document.getElementById('save-res-btn').textContent = 'Añadir recurso a la app';
-      document.getElementById('cancel-edit-btn').classList.add('hidden');
+          <div class="flex items-center gap-1 shrink-0">
+            <button type="button" onclick="editResourceForm('${escapeJs(res.id)}')" class="px-2 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-bold text-slate-600 hover:text-asnc-green">
+              Editar
+            </button>
+            <button type="button" onclick="deleteResource('${escapeJs(res.id)}')" class="px-2 py-1 rounded-lg ${state.deleteConfirmId === res.id ? 'bg-red-600 text-white' : 'bg-red-50 text-red-600'} text-[11px] font-bold">
+              ${state.deleteConfirmId === res.id ? '¿Confirmar?' : 'Borrar'}
+            </button>
+          </div>
+        </div>
+      `).join('');
     }
 
     function saveResourceForm(event) {
       event.preventDefault();
-      const editId = document.getElementById('edit-res-id').value;
+      const id = document.getElementById('edit-res-id').value;
       const bloque = document.getElementById('res-bloque').value;
       const etiqueta = document.getElementById('res-etiqueta').value;
       const tipo = document.getElementById('res-tipo').value;
       const protegido = document.getElementById('res-protegido').checked;
       const titulo = document.getElementById('res-titulo').value.trim();
       const descripcion = document.getElementById('res-descripcion').value.trim();
-      const url = document.getElementById('res-url').value.trim() || (tipo === 'Plano' ? '#demo-map' : '');
+      const url = document.getElementById('res-url').value.trim();
 
       if (!titulo) return;
 
-      if (editId) {
-        const idx = state.resources.findIndex(r => r.id === editId);
+      if (id) {
+        const idx = state.resources.findIndex(r => r.id === id);
         if (idx !== -1) {
-          state.resources[idx] = {
-            ...state.resources[idx],
-            bloque,
-            etiqueta,
-            tipo: state.resources[idx].id === 'res-planillas-2026' ? 'Planillas' : tipo,
-            protegido,
-            titulo,
-            descripcion,
-            url: url || state.resources[idx].url
-          };
-          showToast('Recurso actualizado');
+          state.resources[idx] = { ...state.resources[idx], bloque, etiqueta, tipo, protegido, titulo, descripcion, url };
         }
+        showToast('Recurso actualizado (solo en este dispositivo)');
       } else {
         state.resources.push({
-          id: `custom-${Date.now()}`,
+          id: `local-${Date.now()}`,
           bloque,
           etiqueta,
           tipo,
           protegido,
           titulo,
-          descripcion: descripcion || 'Recurso añadido desde el panel de administración.',
+          descripcion,
           url,
           activo: true,
           orden: state.resources.length + 1
         });
-        showToast('Nuevo recurso añadido');
+        showToast('Recurso añadido (solo en este dispositivo)');
       }
 
       persistResources();
@@ -2164,493 +2924,81 @@
       renderResources();
     }
 
-    function requestDeleteResource(id) {
-      state.deleteConfirmId = id;
-      renderAdminResourcesList();
+    function editResourceForm(id) {
+      const res = state.resources.find(r => r.id === id);
+      if (!res) return;
+      document.getElementById('edit-res-id').value = res.id;
+      document.getElementById('res-bloque').value = res.bloque || 'Bienvenida';
+      document.getElementById('res-etiqueta').value = res.etiqueta || 'Bienvenida';
+      document.getElementById('res-tipo').value = res.tipo || 'Drive';
+      document.getElementById('res-protegido').checked = Boolean(res.protegido);
+      document.getElementById('res-titulo').value = res.titulo || '';
+      document.getElementById('res-descripcion').value = res.descripcion || '';
+      document.getElementById('res-url').value = res.url || '';
+      document.getElementById('form-mode-title').textContent = 'Editar recurso';
+      document.getElementById('save-res-btn').textContent = 'Guardar cambios';
+      document.getElementById('cancel-edit-btn').classList.remove('hidden');
     }
 
-    function cancelDeleteResource() {
+    function resetResourceForm() {
+      const form = document.getElementById('resource-form');
+      if (form) form.reset();
+      document.getElementById('edit-res-id').value = '';
+      document.getElementById('form-mode-title').textContent = 'Añadir nuevo recurso';
+      document.getElementById('save-res-btn').textContent = 'Añadir recurso a la app';
+      document.getElementById('cancel-edit-btn').classList.add('hidden');
+    }
+
+    function deleteResource(id) {
+      if (state.deleteConfirmId !== id) {
+        state.deleteConfirmId = id;
+        renderAdminResourcesList();
+        return;
+      }
       state.deleteConfirmId = null;
-      renderAdminResourcesList();
-    }
-
-    function confirmDeleteResource(id) {
       state.resources = state.resources.filter(r => r.id !== id);
-      state.deleteConfirmId = null;
       persistResources();
       renderAdminResourcesList();
       renderCategoryProgress();
       renderTagFilters();
       renderResources();
-      showToast('Recurso eliminado');
+      showToast('Recurso eliminado localmente');
     }
 
     function restoreDefaultCatalog() {
-      state.resources = DEFAULT_RESOURCES.map(item => ({ ...item }));
+      state.resources = DEFAULT_RESOURCES.map(r => ({ ...r }));
       state.usingLiveSheets = false;
-      localStorage.removeItem('uci_asnc_resources_v3');
+      activePlanillas = PLANILLAS_2026.map(p => ({ ...p, bloque: 'Bienvenida' }));
+      persistResources();
+      persistPlanillas();
       updateSettingsStatusUI();
       renderAdminResourcesList();
       renderCategoryProgress();
       renderTagFilters();
       renderResources();
-      showToast('Catálogo original con enlaces reales restaurado');
+      showToast('Catálogo original restaurado');
     }
 
-    /**
-     * Exportar catálogo actual (incluyendo las 4 planillas reales) a CSV listo para Google Sheets
-     */
-    function downloadCsvCatalog() {
-      const headers = 'Bloque,Etiqueta,Titulo,Descripcion,Tipo,URL_Drive,Protegido,Activo,Orden\n';
-      const rows = [];
-
-      state.resources.forEach((r, idx) => {
-        if (r.id === 'res-planillas-2026') {
-          PLANILLAS_2026.forEach((p, pIdx) => {
-            rows.push(csvRow([
-              'Bienvenida',
-              'Gestión de RRHH',
-              p.title,
-              'Planilla de turnos UCI 2026 (acceso con contraseña).',
-              'Planillas',
-              p.url,
-              'Sí',
-              'Sí',
-              pIdx + 1
-            ]));
-          });
-        } else {
-          rows.push(csvRow([
-            r.bloque,
-            r.etiqueta,
-            r.titulo,
-            r.descripcion || '',
-            r.tipo,
-            r.url || '',
-            r.protegido ? 'Sí' : 'No',
-            r.activo ? 'Sí' : 'No',
-            r.orden || (idx + 1)
-          ]));
-        }
-      });
-
-      const blob = new Blob(['\uFEFF' + headers + rows.join('\n')], { type: 'text/csv;charset=utf-8;' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = 'UCI_ASNC_Catalogo_GoogleSheets.csv';
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      showToast('CSV descargado listo para Google Sheets');
-    }
-
-    function csvRow(values) {
-      return values.map(v => `"${String(v).replace(/"/g, '""')}"`).join(',');
-    }
-
-    function updateSettingsStatusUI() {
-      const statusText = document.getElementById('settings-status-text');
-      const restoreBtn = document.getElementById('restore-demo-btn');
-      const headerDot = document.getElementById('data-source-dot');
-
-      if (state.usingLiveSheets) {
-        if (statusText) statusText.textContent = `Conectado a Google Sheets (${state.resources.length} filas)`;
-        if (restoreBtn) restoreBtn.classList.remove('hidden');
-        if (headerDot) {
-          headerDot.classList.remove('bg-asnc-lime');
-          headerDot.classList.add('bg-emerald-500');
-        }
-      } else {
-        if (statusText) statusText.textContent = `Catálogo real integrado (${state.resources.length} elementos)`;
-        if (restoreBtn) restoreBtn.classList.add('hidden');
-        if (headerDot) {
-          headerDot.classList.add('bg-asnc-lime');
-          headerDot.classList.remove('bg-emerald-500');
-        }
-      }
-    }
-
-    function parseCsvMatrix(csvText) {
-      const rows = [];
-      let currentRow = [];
-      let currentVal = '';
-      let insideQuotes = false;
-
-      for (let i = 0; i < csvText.length; i++) {
-        const char = csvText[i];
-        const nextChar = csvText[i + 1];
-
-        if (char === '"' && insideQuotes && nextChar === '"') {
-          currentVal += '"';
-          i++;
-        } else if (char === '"') {
-          insideQuotes = !insideQuotes;
-        } else if (char === ',' && !insideQuotes) {
-          currentRow.push(currentVal.trim());
-          currentVal = '';
-        } else if ((char === '\n' || char === '\r') && !insideQuotes) {
-          if (currentVal || currentRow.length > 0) {
-            currentRow.push(currentVal.trim());
-            rows.push(currentRow);
-            currentRow = [];
-            currentVal = '';
-          }
-        } else {
-          currentVal += char;
-        }
-      }
-      if (currentVal || currentRow.length > 0) {
-        currentRow.push(currentVal.trim());
-        rows.push(currentRow);
-      }
-      return rows;
-    }
-
-    function parseSheetsCsv(csvText) {
-      const rows = parseCsvMatrix(csvText);
-      if (rows.length < 2) return [];
-
-      const headers = rows[0].map(h => h.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''));
-      const idx = (name) => headers.findIndex(h => h.includes(name));
-
-      const iBloque = idx('bloque');
-      const iEtiqueta = idx('etiqueta');
-      const iTitulo = idx('titulo');
-      const iDesc = idx('descripcion');
-      const iTipo = idx('tipo');
-      const iUrl = idx('url');
-      const iProt = idx('protegido');
-      const iAct = idx('activo');
-      const iOrd = idx('orden');
-
-      return rows.slice(1)
-        .filter(r => r[iTitulo])
-        .map((r, index) => ({
-          id: `sheet-${index}`,
-          bloque: r[iBloque] || 'Bienvenida',
-          etiqueta: r[iEtiqueta] || 'Bienvenida',
-          titulo: r[iTitulo] || 'Sin título',
-          descripcion: r[iDesc] || '',
-          tipo: r[iTipo] || 'Drive',
-          url: r[iUrl] || '',
-          protegido: (r[iProt] || '').toLowerCase().startsWith('s'),
-          activo: iAct === -1 ? true : !(r[iAct] || '').toLowerCase().startsWith('n'),
-          orden: parseInt(r[iOrd], 10) || (index + 1)
-        }));
-    }
-
-    /**
-     * Agrupa las filas de tipo Planillas por bloque (Bienvenida, Enfermería, TCAE...)
-     * y actualiza activePlanillas para el selector del visor.
-     */
-    function processLiveSheetResources(parsedRows) {
-      const planillaRows = [];
-      const regularRows = [];
-
-      parsedRows.forEach(row => {
-        const isPlanilla = (row.tipo || '').toLowerCase().includes('planilla');
-        if (isPlanilla && row.activo) {
-          planillaRows.push(row);
-        } else {
-          regularRows.push(row);
-        }
-      });
-
-      if (planillaRows.length > 0) {
-        activePlanillas = planillaRows.map((p, idx) => {
-          const lowerTitle = (p.titulo || '').toLowerCase();
-          const lowerBlock = (p.bloque || '').toLowerCase();
-          const profile = lowerBlock.includes('tcae') || lowerTitle.includes('tcae')
-            ? 'TCAE'
-            : (lowerBlock.includes('enferm') || lowerTitle.includes('enferm') ? 'Enfermería' : (p.bloque || 'Bienvenida'));
-          const roleShort = profile === 'TCAE' ? 'TCAEs' : (profile === 'Enfermería' ? 'Enfermería' : profile);
-          let shortLabel = p.titulo;
-          if (lowerTitle.includes('próximo') || lowerTitle.includes('proximo')) {
-            shortLabel = `${roleShort} · Próximo`;
-          } else if (lowerTitle.includes('presente') || lowerTitle.includes('actual')) {
-            shortLabel = `${roleShort} · Actual`;
-          }
-          return {
-            id: `sheet-planilla-${idx}`,
-            shortLabel,
-            title: p.titulo,
-            profile,
-            bloque: p.bloque || 'Bienvenida',
-            url: p.url
-          };
-        });
-        persistPlanillas();
-
-        // Crear una tarjeta agrupada de Planillas por cada bloque distinto
-        const blocksMap = new Map();
-        planillaRows.forEach(p => {
-          const b = p.bloque || 'Bienvenida';
-          if (!blocksMap.has(b)) blocksMap.set(b, []);
-          blocksMap.get(b).push(p);
-        });
-
-        blocksMap.forEach((group, bloque) => {
-          const first = group[0];
-          const minOrder = Math.min(...group.map(g => g.orden || 999));
-          const slug = bloque.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, '-');
-          const roleTitle = bloque === 'Bienvenida'
-            ? 'Planillas UCI 2026'
-            : (bloque === 'TCAE' ? 'Planillas TCAEs UCI 2026' : `Planillas ${bloque} UCI 2026`);
-
-          regularRows.push({
-            id: bloque === 'Bienvenida' ? 'res-planillas-2026' : `res-planillas-${slug}`,
-            bloque,
-            etiqueta: first.etiqueta || 'Gestión de RRHH',
-            titulo: roleTitle,
-            descripcion: bloque === 'Bienvenida'
-              ? 'Turnos actuales y próximos de Enfermería y TCAEs (acceso con contraseña).'
-              : 'Turnos de Mes Presente y Mes Próximo (acceso con contraseña).',
-            tipo: 'Planillas',
-            url: first.url,
-            protegido: group.some(g => g.protegido),
-            activo: true,
-            orden: minOrder
-          });
-        });
-      }
-
-      return regularRows;
-    }
-
-    /**
-     * Lee la pestaña Configuracion de Google Sheets (contraseña y banner de bienvenida)
-     */
-    async function syncConfigFromSheets() {
-      try {
-        const sep = LIVE_SHEETS_CONFIG_URL.includes('?') ? '&' : '?';
-        const res = await fetch(`${LIVE_SHEETS_CONFIG_URL}${sep}_t=${Date.now()}`, { cache: 'no-store' });
-        if (!res.ok) return;
-
-        const csvText = await res.text();
-        const rows = parseCsvMatrix(csvText);
-        if (rows.length < 2) return;
-
-        const configMap = {};
-        rows.slice(1).forEach(r => {
-          const key = (r[0] || '').trim().toLowerCase();
-          const val = (r[1] || '').trim();
-          if (key) configMap[key] = val;
-        });
-
-        if (configMap['clave_planillas']) {
-          state.unitPassword = configMap['clave_planillas'];
-          localStorage.setItem('uci_asnc_password', state.unitPassword);
-          const passInput = document.getElementById('admin-pass-input');
-          if (passInput) passInput.value = state.unitPassword;
-        }
-
-        const titleEl = document.getElementById('notice-title');
-        const textEl = document.getElementById('notice-text');
-        const bannerEl = document.getElementById('notice-banner');
-
-        if (Object.prototype.hasOwnProperty.call(configMap, 'aviso_titulo') && titleEl && configMap['aviso_titulo']) {
-          titleEl.textContent = configMap['aviso_titulo'];
-        }
-        if (Object.prototype.hasOwnProperty.call(configMap, 'aviso_texto') && textEl) {
-          if (configMap['aviso_texto']) {
-            textEl.textContent = configMap['aviso_texto'];
-          } else if (bannerEl) {
-            bannerEl.classList.add('hidden');
-          }
-        }
-
-        // Orden personalizado opcional de etiquetas (ej. "Rutinas, Gestión de RRHH, Aparataje")
-        if (Object.prototype.hasOwnProperty.call(configMap, 'orden_etiquetas')) {
-          const rawOrder = configMap['orden_etiquetas'];
-          state.tagOrder = rawOrder
-            ? rawOrder.split(/[,;]/).map(s => s.trim()).filter(Boolean)
-            : [];
-          persistTagOrder();
-        }
-      } catch (err) {
-        console.warn('No se pudo leer la pestaña Configuracion:', err);
-      }
-    }
-
-    /**
-     * Sincroniza en segundo plano el catálogo y la configuración desde Google Sheets
-     */
-    async function syncLiveGoogleSheets(silent = true) {
-      const targetUrl = (state.sheetsUrl || LIVE_SHEETS_CONTENIDOS_URL || '').trim();
-      if (!targetUrl) return false;
-
-      try {
-        const sep = targetUrl.includes('?') ? '&' : '?';
-        const response = await fetch(`${targetUrl}${sep}_t=${Date.now()}`, { cache: 'no-store' });
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-
-        const csvText = await response.text();
-        const parsed = parseSheetsCsv(csvText);
-        if (!parsed.length) throw new Error('El CSV no contiene filas válidas.');
-
-        state.resources = processLiveSheetResources(parsed);
-        state.usingLiveSheets = true;
-        localStorage.setItem('uci_asnc_sheets_url', targetUrl);
-        persistResources();
-
-        await syncConfigFromSheets();
-
-        updateSettingsStatusUI();
-        renderAdminResourcesList();
-        renderCategoryProgress();
-        renderTagFilters();
-        renderResources();
-
-        if (!silent) {
-          showToast(`Sincronizado (${state.resources.length} recursos)`);
-        }
-        return true;
-      } catch (err) {
-        if (!silent) {
-          console.error('Error al sincronizar con Google Sheets:', err);
-        }
-        return false;
-      }
-    }
-
-    /**
-     * Conexión manual desde el panel de Administración → pestaña Google Sheets
-     */
-    async function loadFromGoogleSheets() {
-      const input = document.getElementById('sheets-csv-input');
-      const feedback = document.getElementById('sheets-feedback');
-      const url = input ? input.value.trim() : '';
-
-      if (!url) {
-        if (feedback) {
-          feedback.textContent = 'Introduce una URL CSV válida de Google Sheets.';
-          feedback.className = 'text-xs font-semibold mt-1 text-red-600';
-          feedback.classList.remove('hidden');
-        }
-        return;
-      }
-
-      if (feedback) {
-        feedback.textContent = 'Conectando con Google Sheets...';
-        feedback.className = 'text-xs font-semibold mt-1 text-slate-500';
-        feedback.classList.remove('hidden');
-      }
-
-      state.sheetsUrl = url;
-      const ok = await syncLiveGoogleSheets(false);
-
-      if (feedback) {
-        if (ok) {
-          feedback.textContent = `¡Conectado! ${state.resources.length} recursos cargados en vivo.`;
-          feedback.className = 'text-xs font-semibold mt-1 text-asnc-green';
-        } else {
-          feedback.textContent = 'No se pudo cargar el CSV. Comprueba que la hoja esté publicada en la web en formato CSV.';
-          feedback.className = 'text-xs font-semibold mt-1 text-red-600';
-        }
-      }
-    }
-
-    /**
-     * Seguridad y preferencias
-     */
     function updateUnitPassword() {
-      const newPass = document.getElementById('admin-pass-input').value.trim();
-      if (!newPass) {
-        showToast('La contraseña no puede estar vacía');
-        return;
-      }
-      state.unitPassword = newPass;
+      const input = document.getElementById('admin-pass-input');
+      const val = input ? input.value.trim() : '';
+      if (!val) return;
+      state.unitPassword = val;
+      localStorage.setItem('uci_asnc_password', val);
+      showToast('Contraseña actualizada localmente');
+    }
+
+    function relockSession() {
       state.sessionUnlocked = false;
       sessionStorage.removeItem('uci_asnc_unlocked');
-      localStorage.setItem('uci_asnc_password', newPass);
       renderResources();
-      showToast(`Contraseña actualizada a: ${newPass}`);
+      showToast('Planillas bloqueadas de nuevo');
     }
 
     /**
-     * Acceso oculto de administración: 5 toques rápidos en el pie de página
+     * Descargas auxiliares (CSV, manifest.json y sw.js)
      */
-    let footerTapCount = 0;
-    let footerTapTimer = null;
-    function handleFooterTap() {
-      footerTapCount++;
-      clearTimeout(footerTapTimer);
-      if (footerTapCount >= 5) {
-        footerTapCount = 0;
-        document.getElementById('admin-gear-btn').classList.remove('hidden');
-        openSettingsModal();
-        showToast('Modo administración activado');
-        return;
-      }
-      footerTapTimer = setTimeout(() => {
-        footerTapCount = 0;
-      }, 2200);
-    }
-
-    /**
-     * Descarga directa de manifest.json para GitHub Pages
-     */
-    function downloadManifestJson() {
-      const manifest = {
-        name: 'UCI ASNC · Plan de Acogida',
-        short_name: 'UCI ASNC',
-        description: 'Plan de Acogida a Nuevos Profesionales - UCI Área Sanitaria Norte de Córdoba',
-        start_url: './index.html',
-        display: 'standalone',
-        background_color: '#FFFFFF',
-        theme_color: '#008B3D',
-        orientation: 'portrait',
-        icons: [
-          {
-            src: './Logo-ASNC.png',
-            sizes: '192x192',
-            type: 'image/png',
-            purpose: 'any maskable'
-          },
-          {
-            src: './Logo-ASNC.png',
-            sizes: '512x512',
-            type: 'image/png',
-            purpose: 'any maskable'
-          }
-        ]
-      };
-      triggerTextDownload('manifest.json', JSON.stringify(manifest, null, 2), 'application/manifest+json');
-      showToast('manifest.json descargado');
-    }
-
-    /**
-     * Descarga directa de sw.js (Service Worker ligero) para instalación PWA
-     */
-    function downloadServiceWorkerJs() {
-      const swCode = `// Service Worker ligero para habilitar instalación PWA de UCI ASNC
-const CACHE_NAME = 'uci-asnc-shell-v1';
-const CORE_ASSETS = ['./', './index.html', './manifest.json', './Logo-ASNC.png', './mapa-uci.png'];
-
-self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(CORE_ASSETS).catch(() => {}))
-  );
-  self.skipWaiting();
-});
-
-self.addEventListener('activate', (event) => {
-  event.waitUntil(self.clients.claim());
-});
-
-self.addEventListener('fetch', (event) => {
-  event.respondWith(
-    fetch(event.request).catch(() => caches.match(event.request))
-  );
-});
-`;
-      triggerTextDownload('sw.js', swCode, 'application/javascript');
-      showToast('sw.js descargado');
-    }
-
-    function triggerTextDownload(filename, content, mimeType) {
+    function triggerFileDownload(filename, content, mimeType) {
       const blob = new Blob([content], { type: mimeType });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -2662,369 +3010,109 @@ self.addEventListener('fetch', (event) => {
       URL.revokeObjectURL(url);
     }
 
-    /**
-     * Registro seguro del Service Worker en producción (GitHub Pages / HTTPS)
-     */
-    function registerPwaServiceWorker() {
-      try {
-        if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
-          navigator.serviceWorker.register('./sw.js').catch(() => {});
-        }
-      } catch (err) {
-        console.warn('Service Worker omitido en este entorno:', err);
-      }
+    function downloadCsvCatalog() {
+      const header = ['Bloque', 'Etiqueta', 'Titulo', 'Descripcion', 'Tipo', 'URL_Drive', 'Protegido', 'Activo', 'Orden'];
+      const esc = (v) => `"${String(v ?? '').replace(/"/g, '""')}"`;
+      const lines = [header.join(',')];
+      state.resources.forEach((r, idx) => {
+        lines.push([
+          r.bloque, r.etiqueta, r.titulo, r.descripcion || '', r.tipo,
+          r.url || '', r.protegido ? 'Sí' : 'No', r.activo === false ? 'No' : 'Sí', r.orden || (idx + 1)
+        ].map(esc).join(','));
+      });
+      triggerFileDownload('uci_asnc_contenidos.csv', lines.join('\n'), 'text/csv;charset=utf-8;');
+      showToast('CSV descargado');
+    }
+
+    function downloadManifestJson() {
+      const manifest = {
+        name: 'UCI ASNC · Plan de Acogida',
+        short_name: 'UCI ASNC',
+        start_url: './index.html',
+        display: 'standalone',
+        background_color: '#F4F7F5',
+        theme_color: '#008B3D',
+        icons: [
+          { src: './Logo-ASNC.png', sizes: '192x192', type: 'image/png' },
+          { src: './Logo-ASNC.png', sizes: '512x512', type: 'image/png' }
+        ]
+      };
+      triggerFileDownload('manifest.json', JSON.stringify(manifest, null, 2), 'application/json');
+      showToast('manifest.json descargado');
+    }
+
+    function downloadServiceWorkerJs() {
+      const swCode = `const CACHE_NAME = 'uci-asnc-shell-v2';
+const ASSETS = ['./', './index.html', './manifest.json', './Logo-ASNC.png'];
+self.addEventListener('install', (e) => {
+  e.waitUntil(caches.open(CACHE_NAME).then((c) => c.addAll(ASSETS)));
+  self.skipWaiting();
+});
+self.addEventListener('activate', (e) => {
+  e.waitUntil(caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k)))));
+  self.clients.claim();
+});
+self.addEventListener('fetch', (e) => {
+  if (e.request.method !== 'GET') return;
+  if (e.request.url.includes('docs.google.com')) return;
+  e.respondWith(fetch(e.request).catch(() => caches.match(e.request)));
+});`;
+      triggerFileDownload('sw.js', swCode, 'application/javascript');
+      showToast('sw.js descargado');
     }
 
     /**
-     * Gestión del botón de instalación PWA (Android Chrome nativo + guía iOS/WhatsApp)
+     * Instalación PWA y Service Worker
      */
     let deferredInstallPrompt = null;
 
     function initInstallPrompt() {
       const installBtn = document.getElementById('install-app-btn');
-      if (!installBtn) return;
-
-      // Ocultar botón si la app ya se está ejecutando instalada a pantalla completa
       const isStandalone = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true;
-      if (isStandalone) {
+      if (isStandalone && installBtn) {
         installBtn.classList.add('hidden');
-        return;
       }
 
       window.addEventListener('beforeinstallprompt', (e) => {
         e.preventDefault();
         deferredInstallPrompt = e;
-        installBtn.classList.remove('hidden');
+        if (installBtn) installBtn.classList.remove('hidden');
       });
 
       window.addEventListener('appinstalled', () => {
         deferredInstallPrompt = null;
-        installBtn.classList.add('hidden');
-        showToast('UCI ASNC instalada en tu móvil');
+        if (installBtn) installBtn.classList.add('hidden');
+        showToast('UCI ASNC instalada en tu dispositivo');
       });
     }
 
     async function handleInstallClick() {
       if (deferredInstallPrompt) {
         deferredInstallPrompt.prompt();
-        const choice = await deferredInstallPrompt.userChoice;
-        if (choice.outcome === 'accepted') {
-          deferredInstallPrompt = null;
-        }
-        return;
+        await deferredInstallPrompt.userChoice;
+        deferredInstallPrompt = null;
+      } else {
+        const modal = document.getElementById('install-modal');
+        if (modal) modal.classList.remove('hidden');
       }
-      openInstallModal();
-    }
-
-    function openInstallModal() {
-      document.getElementById('install-modal').classList.remove('hidden');
     }
 
     function closeInstallModal() {
-      document.getElementById('install-modal').classList.add('hidden');
+      const modal = document.getElementById('install-modal');
+      if (modal) modal.classList.add('hidden');
     }
 
-    function relockSession() {
-      state.sessionUnlocked = false;
-      sessionStorage.removeItem('uci_asnc_unlocked');
-      renderResources();
-      showToast('Planillas bloqueadas de nuevo');
-    }
-
-    function dismissNotice() {
-      state.noticeDismissed = true;
-      localStorage.setItem('uci_asnc_notice_dismissed', 'true');
-      document.getElementById('notice-banner').classList.add('hidden');
-    }
-
-    function restoreNotice() {
-      state.noticeDismissed = false;
-      localStorage.setItem('uci_asnc_notice_dismissed', 'false');
-      document.getElementById('notice-banner').classList.remove('hidden');
-      closeSettingsModal();
-      showToast('Banner de bienvenida restaurado');
-    }
-
-    /**
-     * =========================================================
-     * TOUR GUIADO INTERACTIVO CON FOCO (SPOTLIGHT) POR CATEGORÍA
-     * =========================================================
-     */
-    const tourState = {
-      step: 0,
-      steps: [],
-      isOpen: false
-    };
-
-    function getTourSteps(profile) {
-      const isTcae = profile === 'TCAE';
-      const roleLabel = isTcae ? 'TCAEs' : 'Enfermería';
-      const profilePlanilla = state.resources.find(
-        r => r.activo && (r.tipo || '').toLowerCase().includes('planilla') && (r.bloque === profile || r.bloque === 'Bienvenida')
-      );
-      const planillaBlock = profilePlanilla ? profilePlanilla.bloque : 'Bienvenida';
-      const planillaSelector = profilePlanilla ? `[data-resource-id="${profilePlanilla.id}"]` : '[data-resource-id="res-planillas-2026"]';
-
-      return [
-        {
-          target: null,
-          tapLabel: '',
-          title: `¡Bienvenid@ a UCI ASNC!`,
-          description: `Has entrado con el perfil de ${roleLabel}. En los siguientes pasos te señalaremos exactamente dónde tocar para encontrar todo desde tu primer turno.`,
-          tip: 'Los documentos y planillas se actualizan automáticamente desde la nube sin tener que reinstalar la app.',
-          icon: `<svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M12 3v2.25m6.364.386l-1.591 1.591M21 12h-2.25m-.386 6.364l-1.591-1.591M12 18.75V21m-4.773-4.227l-1.591 1.591M5.25 12H3m4.227-4.773L5.636 5.636M15.75 12a3.75 3.75 0 11-7.5 0 3.75 3.75 0 017.5 0z" /></svg>`
-        },
-        {
-          target: '#block-tabs-container',
-          tapLabel: `Toca aquí para cambiar entre General y ${roleLabel}`,
-          beforeShow: () => {
-            if (state.searchQuery) clearSearch();
-          },
-          title: `Cambia entre General y ${roleLabel}`,
-          description: isTcae
-            ? 'Toca "General / Bienvenida" para lo común de la UCI, o pulsa en "TCAEs" para abrir lencería, limpieza, dietas, bombas FreeGo y colchones.'
-            : 'Toca "General / Bienvenida" para lo común de la UCI, o pulsa en "Enfermería" para abrir protocolos propios como Farmacia UCI.',
-          tip: 'Cada sección tiene sus propias etiquetas debajo para filtrar en un toque.',
-          icon: `<svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6A2.25 2.25 0 016 3.75h2.25A2.25 2.25 0 0110.5 6v2.25a2.25 2.25 0 01-2.25 2.25H6a2.25 2.25 0 01-2.25-2.25V6zM3.75 15.75A2.25 2.25 0 016 13.5h2.25a2.25 2.25 0 012.25 2.25V18a2.25 2.25 0 01-2.25 2.25H6A2.25 2.25 0 013.75 18v-2.25zM13.5 6a2.25 2.25 0 012.25-2.25H18A2.25 2.25 0 0120.25 6v2.25A2.25 2.25 0 0118 10.5h-2.25a2.25 2.25 0 01-2.25-2.25V6zM13.5 15.75a2.25 2.25 0 012.25-2.25H18a2.25 2.25 0 012.25 2.25V18A2.25 2.25 0 0118 20.25h-2.25a2.25 2.25 0 01-2.25-2.25V18z" /></svg>`
-        },
-        {
-          target: '#category-progress-card',
-          fallbackTarget: '#tag-filters',
-          tapLabel: 'Progreso de recursos vistos y pendientes',
-          beforeShow: () => {
-            if (state.searchQuery) clearSearch();
-            if (state.activeBlock !== profile || state.activeTag !== 'Todas') {
-              state.activeBlock = profile;
-              state.activeTag = 'Todas';
-              updateBlockTabsUI();
-              renderCategoryProgress();
-              renderTagFilters();
-              renderResources();
-            }
-          },
-          title: 'Control de recursos vistos',
-          description: `Dentro de ${roleLabel}, esta barra cuenta automáticamente cuántos recursos has abierto y cuántos te quedan pendientes. Además, las etiquetas que consultes se marcan con un tick verde (✓).`,
-          tip: 'Tu progreso se guarda en el móvil y solo aparece en tu categoría profesional (no en General / Bienvenida).',
-          icon: `<svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2.2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M9 12.75L11.25 15 15 9.75M21 12a9 9 0 11-18 0 9 9 0 0118 0z" /></svg>`
-        },
-        {
-          target: '#search-toggle-btn',
-          tapLabel: 'Toca la lupa para abrir el buscador',
-          title: 'Buscador rápido',
-          description: isTcae
-            ? 'Toca este icono de lupa para desplegar el buscador y escribe palabras como "dietas", "FreeGo" o "limpieza" para localizar cualquier documento al instante.'
-            : 'Toca este icono de lupa para desplegar el buscador y escribe palabras como "farmacia", "acogida" o "RRHH" para localizar cualquier protocolo al instante.',
-          tip: 'Busca automáticamente tanto en General como en tu categoría profesional. Vuelve a pulsar la lupa para ocultarlo.',
-          icon: `<svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z" /></svg>`
-        },
-        {
-          target: planillaSelector,
-          fallbackTarget: '#resources-list',
-          tapLabel: 'Toca aquí para abrir las Planillas',
-          beforeShow: () => {
-            if (state.searchQuery) clearSearch();
-            if (state.activeBlock !== planillaBlock || state.activeTag !== 'Todas') {
-              state.activeBlock = planillaBlock;
-              state.activeTag = 'Todas';
-              updateBlockTabsUI();
-              renderCategoryProgress();
-              renderTagFilters();
-              renderResources();
-            }
-          },
-          title: `Planillas 2026 de ${roleLabel}`,
-          description: `Toca esta tarjeta e introduce la clave de la unidad para consultar tus turnos de Mes Presente y Mes Próximo. En "General / Bienvenida" también tienes el Mapa UCI con zoom táctil.`,
-          tip: 'Al desbloquear las planillas podrás cambiar entre Mes Presente y Mes Próximo durante toda la sesión.',
-          icon: `<svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M6.75 3v2.25M17.25 3v2.25M3 18.75V7.5a2.25 2.25 0 012.25-2.25h13.5A2.25 2.25 0 0121 7.5v11.25m-18 0A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75m-18 0v-7.5A2.25 2.25 0 015.25 9h13.5A2.25 2.25 0 0121 11.25v7.5" /></svg>`
-        },
-        {
-          target: '#header-actions',
-          tapLabel: 'Instalar · Perfil · Repetir guía (?)',
-          title: 'Instálala o cambia de perfil',
-          description: 'En esta barra superior puedes tocar "Instalar" para guardar la app con su icono en tu móvil, cambiar tu categoría profesional o pulsar "?" cuando quieras repetir esta guía.',
-          tip: '¡Todo listo! Pulsa en "¡Empezar!" para explorar la app libremente.',
-          icon: `<svg class="w-6 h-6" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" d="M10.5 1.5H8.25A2.25 2.25 0 006 3.75v16.5a2.25 2.25 0 002.25 2.25h7.5A2.25 2.25 0 0018 20.25V3.75a2.25 2.25 0 00-2.25-2.25H13.5m-3 0V3h3V1.5m-3 0h3m-3 18.75h3" /></svg>`
-        }
-      ];
-    }
-
-    function maybeAutoStartTour() {
-      const tourKey = `uci_asnc_tour_done_${state.profile || 'default'}`;
-      if (localStorage.getItem(tourKey) !== 'true') {
-        setTimeout(() => startGuidedTour(false), 320);
-      }
-    }
-
-    function startGuidedTour(force = false) {
-      if (!state.profile) return;
-      const tourKey = `uci_asnc_tour_done_${state.profile}`;
-      if (!force && localStorage.getItem(tourKey) === 'true') return;
-
-      tourState.steps = getTourSteps(state.profile);
-      tourState.step = 0;
-      tourState.isOpen = true;
-      document.getElementById('tour-profile-badge').textContent = state.profile === 'TCAE' ? 'TCAEs' : 'Enfermería';
-      document.getElementById('tour-modal').classList.remove('hidden');
-      renderTourStep();
-    }
-
-    function renderTourStep() {
-      const total = tourState.steps.length;
-      const current = tourState.steps[tourState.step];
-      if (!current) return;
-
-      // Preparar la vista si el paso necesita asegurar que el elemento sea visible
-      if (typeof current.beforeShow === 'function') {
-        current.beforeShow();
-      }
-
-      document.getElementById('tour-step-counter').textContent = `${tourState.step + 1} de ${total}`;
-      document.getElementById('tour-progress-bar').style.width = `${((tourState.step + 1) / total) * 100}%`;
-      document.getElementById('tour-icon-box').innerHTML = current.icon;
-      document.getElementById('tour-title').textContent = current.title;
-      document.getElementById('tour-description').textContent = current.description;
-      document.getElementById('tour-tip-text').textContent = current.tip;
-
-      const prevBtn = document.getElementById('tour-prev-btn');
-      const nextBtn = document.getElementById('tour-next-btn');
-
-      prevBtn.classList.toggle('hidden', tourState.step === 0);
-      nextBtn.textContent = tourState.step === total - 1 ? '¡Empezar!' : 'Siguiente';
-
-      const dotsContainer = document.getElementById('tour-dots');
-      dotsContainer.innerHTML = tourState.steps.map((_, idx) => `
-        <button onclick="goToTourStep(${idx})" aria-label="Ir al paso ${idx + 1}"
-          class="h-2 rounded-full transition-all ${idx === tourState.step ? 'w-6 bg-asnc-green' : 'w-2 bg-slate-200 hover:bg-slate-300'}">
-        </button>
-      `).join('');
-
-      positionTourSpotlight(current);
-    }
-
-    /**
-     * Calcula la posición exacta del elemento a resaltar y sitúa la tarjeta explicativa sin taparlo
-     */
-    function positionTourSpotlight(stepObj) {
-      const backdrop = document.getElementById('tour-backdrop');
-      const spotlight = document.getElementById('tour-spotlight');
-      const tapBadge = document.getElementById('tour-tap-badge');
-      const tapLabel = document.getElementById('tour-tap-label');
-      const cardWrapper = document.getElementById('tour-card-wrapper');
-
-      let targetEl = stepObj.target ? document.querySelector(stepObj.target) : null;
-      if (!targetEl && stepObj.fallbackTarget) {
-        targetEl = document.querySelector(stepObj.fallbackTarget);
-      }
-
-      // Si no hay elemento concreto (Paso 1 de bienvenida), centramos la tarjeta
-      if (!targetEl) {
-        spotlight.classList.add('hidden');
-        backdrop.classList.remove('hidden');
-        cardWrapper.style.top = '50%';
-        cardWrapper.style.bottom = 'auto';
-        cardWrapper.style.transform = 'translateY(-50%)';
-        return;
-      }
-
-      // Desplazar suavemente si el elemento está fuera de la pantalla visible
-      const initialRect = targetEl.getBoundingClientRect();
-      if (initialRect.top < 12 || initialRect.bottom > window.innerHeight - 12) {
-        targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }
-
-      const applyGeometry = () => {
-        if (!tourState.isOpen) return;
-        const rect = targetEl.getBoundingClientRect();
-        const pad = 6;
-
-        backdrop.classList.add('hidden');
-        spotlight.classList.remove('hidden');
-        spotlight.style.top = `${Math.max(4, rect.top - pad)}px`;
-        spotlight.style.left = `${Math.max(4, rect.left - pad)}px`;
-        spotlight.style.width = `${Math.min(window.innerWidth - 8, rect.width + pad * 2)}px`;
-        spotlight.style.height = `${rect.height + pad * 2}px`;
-
-        if (stepObj.tapLabel) {
-          tapLabel.textContent = stepObj.tapLabel;
-          tapBadge.classList.remove('hidden');
-        } else {
-          tapBadge.classList.add('hidden');
-        }
-
-        // Colocar la tarjeta abajo si el foco está en la mitad superior, o arriba si está en la inferior
-        const targetCenterY = rect.top + rect.height / 2;
-        cardWrapper.style.transform = 'none';
-        if (targetCenterY < window.innerHeight * 0.5) {
-          cardWrapper.style.top = 'auto';
-          cardWrapper.style.bottom = '16px';
-          tapBadge.style.bottom = '-30px';
-          tapBadge.style.top = 'auto';
-        } else {
-          cardWrapper.style.top = '16px';
-          cardWrapper.style.bottom = 'auto';
-          tapBadge.style.top = '-30px';
-          tapBadge.style.bottom = 'auto';
-        }
-      };
-
-      applyGeometry();
-      // Recalcular tras el scroll suave en móviles
-      setTimeout(applyGeometry, 320);
-    }
-
-    // Recalcular el foco si el usuario gira el móvil o cambia el tamaño de ventana
-    window.addEventListener('resize', () => {
-      if (tourState.isOpen && tourState.steps[tourState.step]) {
-        positionTourSpotlight(tourState.steps[tourState.step]);
-      }
-    });
-
-    function nextTourStep() {
-      if (tourState.step < tourState.steps.length - 1) {
-        tourState.step++;
-        renderTourStep();
-      } else {
-        closeGuidedTour(true);
-      }
-    }
-
-    function prevTourStep() {
-      if (tourState.step > 0) {
-        tourState.step--;
-        renderTourStep();
-      }
-    }
-
-    function goToTourStep(idx) {
-      if (idx >= 0 && idx < tourState.steps.length) {
-        tourState.step = idx;
-        renderTourStep();
-      }
-    }
-
-    function closeGuidedTour(markDone = true) {
-      tourState.isOpen = false;
-      document.getElementById('tour-modal').classList.add('hidden');
-      document.getElementById('tour-spotlight').classList.add('hidden');
-      if (markDone && state.profile) {
-        localStorage.setItem(`uci_asnc_tour_done_${state.profile}`, 'true');
+    function registerPwaServiceWorker() {
+      if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+        navigator.serviceWorker.register('./sw.js').catch(() => {});
       }
     }
 
     /**
-     * Utilidades de UI y seguridad HTML
+     * Utilidades de escape seguro para HTML y cadenas JS inline
      */
-    let toastTimer = null;
-    function showToast(msg) {
-      const toast = document.getElementById('toast');
-      document.getElementById('toast-message').textContent = msg;
-      toast.classList.remove('hidden');
-      clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => toast.classList.add('hidden'), 2800);
-    }
-
     function escapeHtml(str) {
-      return String(str || '')
+      return String(str ?? '')
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;')
@@ -3032,8 +3120,11 @@ self.addEventListener('fetch', (event) => {
         .replace(/'/g, '&#39;');
     }
 
-    function escapeJsAttr(str) {
-      return String(str || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+    function escapeJs(str) {
+      return String(str ?? '')
+        .replace(/\\/g, '\\\\')
+        .replace(/'/g, "\\'")
+        .replace(/"/g, '&quot;');
     }
   </script>
 </body>
